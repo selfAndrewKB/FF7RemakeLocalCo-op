@@ -3103,13 +3103,18 @@ inline constexpr std::uint32_t  kFieldSpotSignals      = 0x414;
 inline constexpr std::uint32_t  kFieldSpotSignalCount  = 6;
 inline constexpr const wchar_t* kFieldSpotClass        = L"/Script/EndGame.EndFieldActionActorBase";
 /// A door (AEndFieldActionActorDoor, reflected) also signals turning its handle: StartTurnHandleTrigger and
-/// EndTurnHandleTrigger (FNames). Like the base's six, they go out for the party leader's open only, so a door that names
-/// any of them is one the level listens to (chapter 13's entrance to Aerith's house: DefaultStartStateTrigger
-/// trg080_ArtDoorEnt_Night_Start). [CONFIRMED dump + level data]
+/// EndTurnHandleTrigger (FNames). The base's six go out for the party leader's open only; the handle pair, on a locked
+/// door, for anyone's press, as if the leader pressed. A door naming any of them is one the level listens to (chapter
+/// 13's entrance to Aerith's house: DefaultStartStateTrigger trg080_ArtDoorEnt_Night_Start; the locked doors' messages
+/// and talk scenes on the handle pair). [CONFIRMED dump + level data + code]
 inline constexpr const wchar_t* kFieldDoorClass        = L"/Script/EndGame.EndFieldActionActorDoor";
 inline constexpr const wchar_t* kFieldHeavyDoorClass   = L"/Script/EndGame.EndFieldActionActorHeavyDoor";  // not a door child
 inline constexpr std::uint32_t  kFieldDoorTurnSignals  = 0x654;
 inline constexpr std::uint32_t  kFieldDoorTurnSignalCount = 2;
+/// A curtain (AEndFieldActionActorCurtain, a base child) names only the base's six; they too go out for the party leader's
+/// open only (chapter 9's Honey Bee Inn curtain: DefaultStartStateTrigger trg080_SLU5B_40_OnButton_EV_SLU5B_3110).
+/// [CONFIRMED dump + level data + code]
+inline constexpr const wchar_t* kFieldCurtainClass     = L"/Script/EndGame.EndFieldActionActorCurtain";
 /// AActor::bActorEnableCollision (stock 4.18 bitfield byte and bit), what an NPC-only state turns off. [CONFIRMED code]
 inline constexpr std::uint32_t kActorCollisionByte    = 0x86;
 inline constexpr std::uint8_t  kActorCollisionBit     = 0x04;

@@ -80,10 +80,11 @@ enum class Kind : std::uint8_t
     Chest,      // an ObjectTreasure row: a chest or a shining item on the ground
     Party,   // an ObjectParty row
     Door,      // Door_ / HeavyDoor_: the member's own door action
-    SignalDoor, // a door whose open sends a level signal: player 1's while a level state waits for it (DoorListened)
+    SignalDoor, // a door whose open sends a level signal: player 1's while a level state waits for it (PassListened)
     Swing,     // TarzanJump_ with the member's own tag: its swing's press
     HookShot,  // HookShot_: the grappling hook (its target shows only while the member stands in its hook area)
-    Curtain,   // Curtain_: a door-like pass-through (admitted as an experiment)
+    Curtain,   // Curtain_: a door-like pass-through
+    SignalCurtain, // a curtain whose open sends a level signal: player 1's while a level state waits for it (PassListened)
     Board,     // OperationBoard_: a quick-press switch board (a wall or floor button, a key console), the member's own field action
     ElevatorBoard,  // OperationBoard_ ... ELVSwitch: an elevator's (player 1's: the cabin may carry the party)
     Vending,   // VendingMachine_: the member's own vending action, then the level's shop act (world/shop_act.h)
@@ -107,6 +108,7 @@ const wchar_t* KindName(Kind kind) noexcept
         case Kind::Swing: return L"a swing";
         case Kind::HookShot: return L"a grappling-hook point";
         case Kind::Curtain: return L"a curtain";
+        case Kind::SignalCurtain: return L"a curtain with a level signal";
         case Kind::Board: return L"a switch board";
         case Kind::ElevatorBoard: return L"an elevator's switch board";
         case Kind::Vending: return L"a vending machine";
@@ -123,12 +125,12 @@ bool BoardMember(int seat) noexcept
     return type == facts::kPlayerTypeCloud || type == facts::kPlayerTypeBarret || type == facts::kPlayerTypeTifa;
 }
 
-bool DoorListened(std::uint64_t name) noexcept;
+bool PassListened(std::uint64_t name) noexcept;
 
 /// Pressed for a further player now: a chest and an NPC always; a door, a curtain, a vending machine or the member's own
-/// swing only while the member's field actions run as its player's (world/traversal_action.h), a door with a level signal
-/// the same and only while nothing waits for its signal (DoorListened), a switch board the same and only for a member
-/// with its animation, the grappling hook only while its three lock calls are also redirected
+/// swing only while the member's field actions run as its player's (world/traversal_action.h); a door or curtain with a
+/// level signal also only while nothing waits for its signal (PassListened); a switch board also only for a member with
+/// its animation; the grappling hook only while its three lock calls are also redirected
 /// (traversal_action::HookShotReady), a lever only while its event calls are placed and no event runs
 /// (push_events::Admitted); read at each use (a level change can stop that).
 bool Admitted(Kind kind, int seat, std::uint64_t name) noexcept
@@ -137,7 +139,8 @@ bool Admitted(Kind kind, int seat, std::uint64_t name) noexcept
     {
         case Kind::Chest:
         case Kind::Npc: return true;
-        case Kind::SignalDoor: return traversal_action::Scoping() && !DoorListened(name);
+        case Kind::SignalDoor:
+        case Kind::SignalCurtain: return traversal_action::Scoping() && !PassListened(name);
         case Kind::Door:
         case Kind::Swing:
         case Kind::Curtain:
@@ -361,33 +364,33 @@ catch (...)
     return false;
 }
 
-/// A door's level signals, by target name (the six a spot sends for the party leader's pass, and for a door its two
-/// handle signals; empty for a plain door): level data, and the target name names its level, so a reading holds for the
-/// session. The doors whose actor was not found are logged once and read again when a seat's pick classifies them again.
-std::unordered_map<std::uint64_t, std::vector<std::int64_t>> g_doorSignals;
-std::unordered_set<std::uint64_t>                            g_doorsUnfound;
+/// A door's or curtain's level signals, by target name (the six a spot sends for the party leader's pass, and for a door
+/// its two handle signals; empty for a plain one): level data, and the target name names its level, so a reading holds for
+/// the session. The ones whose actor was not found are logged once and read again when a seat's pick classifies them again.
+std::unordered_map<std::uint64_t, std::vector<std::int64_t>> g_passSignals;
+std::unordered_set<std::uint64_t>                            g_passesUnfound;
 /// Each signalled door's actor place, read with its signals (a door's actor stays where it was placed; it swings).
 std::unordered_map<std::uint64_t, platform::GameVector>      g_doorPlaces;
 
-/// The signals the signalled doors send, each with the level object that waits for it now (absent: nothing waits), and
-/// each signalled door's last verdict (true: kept for player 1), for the log. Refreshed by ReadListeners.
+/// The signals the signalled doors and curtains send, each with the level object that waits for it now (absent: nothing
+/// waits), and each one's last verdict (true: kept for player 1), for the log. Refreshed by ReadListeners.
 std::unordered_map<std::int64_t, std::int64_t> g_listeners;
-std::unordered_map<std::uint64_t, bool>        g_doorKept;
+std::unordered_map<std::uint64_t, bool>        g_passKept;
 std::int64_t                                   g_listenersAt = 0;  // the last refresh (ms)
 bool                                           g_listenersCostTold = false;
 constexpr std::int64_t                         kListenersMs  = 1000;
-// A seat's press of a signalled door reads the listeners again when the reading is older than this: a story state that
-// came in since the last reading must keep the door player 1's.
+// A seat's press of a signalled door or curtain reads the listeners again when the reading is older than this: a story
+// state that came in since the last reading must keep it player 1's.
 constexpr std::int64_t                         kListenersAtPressMs = 100;
 
-/// Reads which active level states wait now for a signalled door's signal (one walk of the active list; a walk not read
-/// whole keeps the last reading), then logs each signalled door whose verdict changed.
+/// Reads which active level states wait now for a signalled door's or curtain's signal (one walk of the active list; a
+/// walk not read whole keeps the last reading), then logs each one whose verdict changed.
 void ReadListeners() noexcept
 try
 {
     g_listenersAt = platform::NowMs();
     std::unordered_set<std::int64_t> wanted;
-    for (const auto& [door, signals] : g_doorSignals)
+    for (const auto& [door, signals] : g_passSignals)
     {
         wanted.insert(signals.begin(), signals.end());
     }
@@ -433,28 +436,28 @@ try
     }
     if (!std::exchange(g_listenersCostTold, true))
     {
-        platform::LogDebug(L"field targets: the signalled doors' listeners read in {} ms (one walk of the level's active states)",
+        platform::LogDebug(L"field targets: the signalled doors' and curtains' listeners read in {} ms (one walk of the level's active states)",
                            platform::NowMs() - g_listenersAt);
     }
     g_listeners = std::move(listeners);
-    for (const auto& [door, signals] : g_doorSignals)
+    for (const auto& [pass, signals] : g_passSignals)
     {
         const auto heard = std::find_if(signals.begin(), signals.end(), [](std::int64_t s) { return g_listeners.contains(s); });
         const bool kept  = heard != signals.end();
-        const auto last  = g_doorKept.find(door);
-        if (signals.empty() || (last != g_doorKept.end() && last->second == kept))
+        const auto last  = g_passKept.find(pass);
+        if (signals.empty() || (last != g_passKept.end() && last->second == kept))
         {
             continue;
         }
-        g_doorKept[door] = kept;
+        g_passKept[pass] = kept;
         if (kept)
         {
             platform::Log(L"field targets: {} is player 1's while {} waits for its {} (the level listens for the party leader's open)",
-                          Name(door), Name(static_cast<std::uint64_t>(g_listeners.at(*heard))), Name(static_cast<std::uint64_t>(*heard)));
+                          Name(pass), Name(static_cast<std::uint64_t>(g_listeners.at(*heard))), Name(static_cast<std::uint64_t>(*heard)));
         }
         else
         {
-            platform::Log(L"field targets: {} is every player's: nothing waits for its {} now", Name(door), platform::NameList(signals));
+            platform::Log(L"field targets: {} is every player's: nothing waits for its {} now", Name(pass), platform::NameList(signals));
         }
     }
 }
@@ -464,26 +467,46 @@ catch (...)
 
 const std::vector<std::int64_t> kNoSignals;
 
-/// The door target `name`'s signals (`door`: a Door_ target, else a HeavyDoor_ one), read once from its actor
-/// (research/RE-scripted-door.md); empty for a plain door, or when no actor of the target's door class was found (logged
-/// once). A newly seen signalled door has its listeners read at once.
-const std::vector<std::int64_t>& DoorSignals(std::uint64_t name, bool door) noexcept
+/// The pressed kinds whose actor may name level signals, each with its actor class.
+enum class Pass : std::uint8_t
+{
+    Door,       // Door_: the base's six and its two handle signals
+    HeavyDoor,  // HeavyDoor_: the base's six
+    Curtain,    // Curtain_: the base's six
+};
+
+const wchar_t* PassClass(Pass pass) noexcept
+{
+    switch (pass)
+    {
+        case Pass::Door: return facts::kFieldDoorClass;
+        case Pass::HeavyDoor: return facts::kFieldHeavyDoorClass;
+        case Pass::Curtain: return facts::kFieldCurtainClass;
+    }
+    return nullptr;
+}
+
+/// The door or curtain target `name`'s signals, read once from its actor (research/RE-scripted-door.md,
+/// RE-story-waited-objects.md); empty for a plain one, or when no actor of the target's class was found (logged once). A
+/// newly seen signalled one has its listeners read at once. A signalled door's place is kept for the lead gate
+/// (ListenedDoorNear); a curtain's is not, since no companion's AI is known to open a curtain on its path.
+const std::vector<std::int64_t>& PassSignals(std::uint64_t name, Pass pass) noexcept
 try
 {
-    if (const auto known = g_doorSignals.find(name); known != g_doorSignals.end())
+    if (const auto known = g_passSignals.find(name); known != g_passSignals.end())
     {
         return known->second;
     }
     void* const actor = traversal_walkup::SpotOfTarget(name);
     std::array<std::int64_t, facts::kFieldSpotSignalCount>     spot{};
     std::array<std::int64_t, facts::kFieldDoorTurnSignalCount> turn{};
-    if (!platform::IsA(actor, platform::FindClass(door ? facts::kFieldDoorClass : facts::kFieldHeavyDoorClass)) ||
-        !traversal_walkup::SpotSignals(actor, spot) ||
+    const bool                                                 door = pass == Pass::Door;
+    if (!platform::IsA(actor, platform::FindClass(PassClass(pass))) || !traversal_walkup::SpotSignals(actor, spot) ||
         (door && !platform::CopyGuarded(turn.data(), static_cast<const std::uint8_t*>(actor) + facts::kFieldDoorTurnSignals, sizeof(turn))))
     {
-        if (g_doorsUnfound.insert(name).second)
+        if (g_passesUnfound.insert(name).second)
         {
-            platform::Log(L"field targets: no door actor of {} was found to read its signals; every player may open it", Name(name));
+            platform::Log(L"field targets: no actor of {} was found to read its signals; every player may open it", Name(name));
         }
         return kNoSignals;
     }
@@ -496,10 +519,10 @@ try
     };
     std::for_each(spot.begin(), spot.end(), keep);
     std::for_each(turn.begin(), turn.end(), keep);
-    const std::vector<std::int64_t>& kept = g_doorSignals[name] = std::move(signals);
+    const std::vector<std::int64_t>& kept = g_passSignals[name] = std::move(signals);
     if (!kept.empty())
     {
-        if (platform::GameVector where; actor_place::ActorLocation(actor, where))
+        if (platform::GameVector where; pass != Pass::Curtain && actor_place::ActorLocation(actor, where))
         {
             g_doorPlaces[name] = where;
         }
@@ -512,13 +535,14 @@ catch (...)
     return kNoSignals;
 }
 
-/// A further player's open runs the member's version of the door action, which sends none of the door's signals (as an AI
-/// companion's open would): while a level state waits for one, the door would stand open while the story waits, and player 1
-/// could no longer press it, so a signalled door is player 1's while something listens and every player's otherwise.
-bool DoorListened(std::uint64_t name) noexcept
+/// A further player's open runs the member's version of the door or curtain action, which sends none of its signals (as an
+/// AI companion's open would): while a level state waits for one, it would stand open while the story waits, and player 1
+/// could no longer press it, so a signalled door or curtain is player 1's while something listens and every player's
+/// otherwise.
+bool PassListened(std::uint64_t name) noexcept
 {
-    const auto signals = g_doorSignals.find(name);
-    return signals != g_doorSignals.end() &&
+    const auto signals = g_passSignals.find(name);
+    return signals != g_passSignals.end() &&
            std::any_of(signals->second.begin(), signals->second.end(), [](std::int64_t s) { return g_listeners.contains(s); });
 }
 
@@ -555,7 +579,7 @@ Kind Classify(std::uint64_t name, std::uint64_t state, const void* member) noexc
     }
     if (const bool door = StartsWith(name, "Door_"); door || StartsWith(name, "HeavyDoor_"))
     {
-        return DoorSignals(name, door).empty() ? Kind::Door : Kind::SignalDoor;
+        return PassSignals(name, door ? Pass::Door : Pass::HeavyDoor).empty() ? Kind::Door : Kind::SignalDoor;
     }
     if (StartsWith(name, "TarzanJump_"))
     {
@@ -567,7 +591,7 @@ Kind Classify(std::uint64_t name, std::uint64_t state, const void* member) noexc
     }
     if (StartsWith(name, "Curtain_"))
     {
-        return Kind::Curtain;
+        return PassSignals(name, Pass::Curtain).empty() ? Kind::Curtain : Kind::SignalCurtain;
     }
     if (StartsWith(name, "OperationBoard_"))
     {
@@ -946,7 +970,7 @@ void PressFor(int seat, void* mgr, float dt, TickFn original) noexcept
         }
         std::uint8_t latch = 0;
         Read(live + facts::kTargetsLatch, latch);
-        if (state.kind == Kind::SignalDoor && platform::NowMs() - g_listenersAt >= kListenersAtPressMs)
+        if ((state.kind == Kind::SignalDoor || state.kind == Kind::SignalCurtain) && platform::NowMs() - g_listenersAt >= kListenersAtPressMs)
         {
             ReadListeners();
         }
@@ -1293,9 +1317,9 @@ void Tick() noexcept
     target_icons::Tick(players::field_root::FieldTargets());
     TickTalkPresses();
     TickVendingPress();
-    if (!g_doorSignals.empty() && platform::NowMs() - g_listenersAt >= kListenersMs)
+    if (!g_passSignals.empty() && platform::NowMs() - g_listenersAt >= kListenersMs)
     {
-        ReadListeners();  // a signalled door's listener comes and goes with the story
+        ReadListeners();  // a signalled door's or curtain's listener comes and goes with the story
     }
     const std::uint64_t* queue = nullptr;
     std::int32_t         count = 0;
@@ -1458,7 +1482,7 @@ try
     {
         // Within the radius up and down too: a door on another floor is not on the way.
         const float distance = actor_place::FlatDistance(where, at);
-        if (distance <= radius && std::abs(where.z - at.z) <= radius && DoorListened(name) && (!found || distance < out.distance))
+        if (distance <= radius && std::abs(where.z - at.z) <= radius && PassListened(name) && (!found || distance < out.distance))
         {
             out   = ListenedDoor{name, distance};
             found = true;
@@ -1473,7 +1497,7 @@ catch (...)
 
 bool DoorWaitedOn(std::uint64_t name) noexcept
 {
-    return DoorListened(name);
+    return PassListened(name);
 }
 
 std::wstring Reading() noexcept

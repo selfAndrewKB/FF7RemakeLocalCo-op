@@ -14,15 +14,17 @@
 //     further player the mod makes it with the game's own gate and getters inside the pad's button scope and writes the
 //     three bytes the game writes (held, pressed, the latch cleared on release): the one rule restated here.
 //   - Only chests and ground items (an ObjectTreasure row), NPCs (an ObjectActor row: quest NPCs, shopkeepers; their
-//     talk state's trigger, research/RE-talk-two.md), doors (Door_, HeavyDoor_), curtains (Curtain_, an experiment),
+//     talk state's trigger, research/RE-talk-two.md), doors (Door_, HeavyDoor_), curtains (Curtain_),
 //     vending machines (VendingMachine_), grappling-hook points (HookShot_) and the member's own swing (TarzanJump_ and
 //     its tag) are pressed, the doors, curtains, machines, hooks and swings while the member's field actions run as the
 //     player's (world/traversal_action.h). A machine's press is noted for the shop act the level then queues (matched
 //     by time, world/shop_act.h); it lapses after 15 s, at player 1's next press, the player's leave or a world change.
-//     A door whose actor names a level signal (its open's start or end, or turning its handle) is player 1's while an
-//     active level state waits for that signal: those signals go out for the party leader's open only, and a further
-//     player's open runs the member's version, as an AI companion's would, so the door would stand open while the story
-//     waits (research/RE-scripted-door.md). The listeners are read about once a second; with none, every player opens it.
+//     A door or curtain whose actor names a level signal (its open's start or end, or turning a door's handle) is player
+//     1's while an active level state waits for that signal: those signals go out for the party leader's open only, and a
+//     further player's open runs the member's version, as an AI companion's would, so it would stand open while the story
+//     waits and player 1 could no longer press it (research/RE-scripted-door.md, RE-story-waited-objects.md; the other
+//     kinds a further player may use stay usable, so player 1's later use still sends their signals). The listeners are
+//     read about once a second; with none, every player opens it.
 //     Situations, examine points, push-button and battle-start objects, enemy and party objects stay player 1's: for
 //     the player's pick every other active target is marked disabled (the entry's own byte, the pick's rejection test;
 //     put back after, unless the run applied the game's own pending write to it), so the game gives the player neither
@@ -113,7 +115,8 @@ void* LayoutRow(std::uint64_t name) noexcept;
 std::uint64_t FirstTag(const void* member) noexcept;
 
 /// A door a level state waits on (player 1's while it does): no further player's open sends its signal, and a
-/// companion's AI opens it on its path.
+/// companion's AI opens it on its path. Doors only: a signalled curtain is held for player 1 the same way, but no
+/// companion's AI is known to open one on its path.
 struct ListenedDoor
 {
     std::uint64_t name     = 0;    // its target name
