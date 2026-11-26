@@ -4,10 +4,8 @@
 // the level state that marks it among the state manager's active slots. The session takes players 2 and 3 out at its
 // start, holds every join while it runs and lets them join again at its end (players/session).
 //
-// Read every quarter second, and only while the field's location has a stretch: one walk of the active list, stopping at
-// the first slot in a marking state (world/state_slots). The states are compared by name bits, each looked up once the
-// engine has the name (it has none before its level's tables load). A walk cut short, or a state manager not read,
-// keeps the last answer.
+// Read every quarter second, and only while the field's location has a stretch (world/state_marks.h: one walk of the
+// active list, the names looked up once the engine has them, a cut walk keeping the last answer).
 // Logged: Debug when a marking name is first found; the session logs the stretch's start and end at Info.
 
 #include "players/solo_stretch_rules.h"

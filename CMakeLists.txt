@@ -159,6 +159,7 @@ add_library(LocalSplitScreen SHARED
     src/views/display_move.cpp
     src/views/game_window.cpp
     src/views/mirror_player.cpp
+    src/views/rail_scene.cpp
     src/views/scene_camera.cpp
     src/views/whole_screen.cpp
     src/views/monitor_list.cpp
@@ -525,6 +526,13 @@ add_executable(SoloStretchRulesTests
 target_include_directories(SoloStretchRulesTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_compile_features(SoloStretchRulesTests PRIVATE cxx_std_20)
 add_test(NAME solo_stretch_rules COMMAND SoloStretchRulesTests)
+
+add_executable(RailSceneRulesTests
+    tests/rail_scene_rules_test.cpp
+)
+target_include_directories(RailSceneRulesTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_compile_features(RailSceneRulesTests PRIVATE cxx_std_20)
+add_test(NAME rail_scene_rules COMMAND RailSceneRulesTests)
 
 add_executable(StallRulesTests
     tests/stall_rules_test.cpp

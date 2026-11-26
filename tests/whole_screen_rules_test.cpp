@@ -111,8 +111,20 @@ void EachSignal()
     s.cutscene = true;
     EXPECT(ReasonOf(s) == Reason::Cutscene);
     s             = Readable();
-    s.eventCamera = true;  // a rail camera in free play: nothing holds the players, no reason
+    s.eventCamera = true;  // the event camera with nothing holding the players: no reason
     EXPECT(ReasonOf(s) == Reason::None);
+    s           = Readable();
+    s.railScene = true;  // a story rail while the players walk under it: split
+    EXPECT(ReasonOf(s) == Reason::None);
+    s.sceneHeld = true;  // the gathering before its scene holds the players: the whole screen
+    EXPECT(ReasonOf(s) == Reason::RailScene);
+    s.cutscene = true;  // the scene it leads to takes over
+    EXPECT(ReasonOf(s) == Reason::Cutscene);
+    s.cutscene = false;
+    s.inBattle = true;  // a rail inside a fight stays split
+    EXPECT(ReasonOf(s) == Reason::None);
+    s = Readable();
+    s.eventCamera = true;
     s.sceneHeld = true;  // a scripted talk: the lock and the event camera together
     EXPECT(ReasonOf(s) == Reason::EventCamera);
     s.inBattle = true;  // if a fight's camera ever takes 18: the fight stays split

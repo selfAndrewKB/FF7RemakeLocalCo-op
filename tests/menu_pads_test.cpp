@@ -58,7 +58,7 @@ void TestSharedPlay()
     constexpr Reason kAll[] = {Reason::None,      Reason::PauseMenu,   Reason::CinemaPause,    Reason::ChapterPause,
                                Reason::ScriptMenu, Reason::Shop,       Reason::PauseWidget,    Reason::ArenaMenu,
                                Reason::Minigame,  Reason::Bike,        Reason::Cutscene,       Reason::EventCamera,
-                               Reason::SkippableScene, Reason::CutsceneSkip, Reason::Black,    Reason::Loading,
+                               Reason::RailScene, Reason::SkippableScene, Reason::CutsceneSkip, Reason::Black,    Reason::Loading,
                                Reason::Title};
     for (const Reason reason : kAll)
     {

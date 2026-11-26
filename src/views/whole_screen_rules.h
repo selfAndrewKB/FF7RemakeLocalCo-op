@@ -5,8 +5,9 @@
 // names the game state behind each one). The reason is what the one-window single view collapses the split for
 // (players/single_view.h; views/column_source.h Why::WholeScreen): the menus, the cutscenes, the minigames the game's
 // own signals pick up, the scripted talks and events that take the game's event camera (not a free talk in the field
-// camera or a field pickup, which hold the field control lock only; those play on every view), a summon's
-// introduction, and the battle camera shots the game itself plays as scenes. The signals and their order:
+// camera or a field pickup, which hold the field control lock only; those play on every view), the gathering a story
+// rail camera frames before its scene (views/rail_scene_rules.h), a summon's introduction, and the battle camera shots
+// the game itself plays as scenes. The signals and their order:
 // research/RE-lifecycle-world.md, research/RE-summon-seats.md, research/RE-scene-like-battle-shots.md.
 
 #include <cstdint>
@@ -34,10 +35,11 @@ struct Signals
     bool shopUp      = false;  // the shop UI's own "a shop is up" byte (a shop runs in the field state)
     bool pauseWidget = false;  // the game's IsPauseMenuClosed says a pause-family menu is alive
     bool cutscene    = false;  // the cutscene manager plays a scene
-    bool eventCamera = false;  // the event camera's slot (18) is active on player 1's camera manager: a scripted talk, an
-                               // event, or a field area's rail camera in free play
+    bool eventCamera = false;  // the event camera's slot (18) is active on player 1's camera manager: a scripted talk or
+                               // an event
     bool sceneHeld   = false;  // a scene holds the players: the cutscene playing, or the field control lock outside
-                               // player 1's own move (a talk, an event; not a rail camera in free play)
+                               // player 1's own move (a talk, an event; never a rail camera)
+    bool railScene   = false;  // a story rail camera runs (views/rail_scene_rules.h); a reason only with sceneHeld
     bool skippable   = false;  // on/off 12 ShowSkipPauseMenu: a skippable scene
     bool skipping    = false;  // the cutscene manager's skip byte (the scene fast-forwards under black)
     bool black       = false;  // on/off 39, 40 or 53: a held black screen
@@ -90,7 +92,9 @@ enum class Reason : std::uint8_t
     SceneShot,       // a scene-like battle camera shot (mode 3)
     Cutscene,        // the cutscene manager playing
     EventCamera,     // the event camera on player 1's manager while a scene holds the players, outside a battle (a
-                     // scripted talk's angles, an event; a rail camera in free play is none)
+                     // scripted talk's angles, an event)
+    RailScene,       // a rail camera from views/rail_scene_rules.h while a scene holds the players, outside a battle
+                     // (the walk under it stays split, as every other rail does)
     SkippableScene,  // on/off 12
     CutsceneSkip,    // the skip byte
     Black,           // a held black screen
@@ -169,6 +173,10 @@ constexpr Reason ReasonOf(const Signals& s) noexcept
     {
         return Reason::EventCamera;
     }
+    if (s.railScene && s.sceneHeld && !s.inBattle)
+    {
+        return Reason::RailScene;
+    }
     if (s.skippable)
     {
         return Reason::SkippableScene;
@@ -229,6 +237,7 @@ constexpr const wchar_t* NameOf(Reason reason) noexcept
         case Reason::SceneShot: return L"a scene-like battle shot (mode 3: a phase change, a summon's entry or special, a boss's finish)";
         case Reason::Cutscene: return L"a cutscene";
         case Reason::EventCamera: return L"an event camera (a scripted talk, an event; slot 18 on player 1's manager)";
+        case Reason::RailScene: return L"a story rail camera while a scene holds the players (views/rail_scene_rules.h)";
         case Reason::SkippableScene: return L"a skippable scene (on/off 12)";
         case Reason::CutsceneSkip: return L"a cutscene skip";
         case Reason::Black: return L"a held black screen";

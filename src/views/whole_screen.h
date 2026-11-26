@@ -26,12 +26,14 @@
 //     camera, below, are meant to;
 //   - the event camera (views/scene_camera.h SlotActive: the event camera system's slot 18 active on player 1's
 //     manager, research/RE-cutscene-camera-two.md) while a scene holds the players (the field lock outside
-//     player 1's own move, or the cutscene: a field area's rail camera writes 18 in free play too and holds no lock
-//     [ASSUMPTION until a rail area is played]), outside a battle: a scripted talk runs on it with the game's
+//     player 1's own move, or the cutscene), outside a battle: a scripted talk runs on it with the game's
 //     own angles and cuts, the HUD off and the speakers alone in frame, and those are shown single: they are cutscenes
 //     in all but that they cannot be skipped; a free talk keeps the field
 //     camera's slot 24 and stays split (live: Chadley's scripted talk on 18, the armed leader's free talk on 24; the
 //     talk camera's slot 14, a look-at a shop uses, is not counted [ASSUMPTION: no free talk seen on 14]);
+//   - a story rail camera (views/rail_scene.h: its camera manager's level state) while a scene holds the players,
+//     outside a battle: the gathering before its scene; a rail camera writes slot 14 and holds no lock
+//     (research/RE-rail-camera-collapse.md), so the walk under it, and under every other rail, stays split;
 //   - a VR simulator or colosseum session (on/off 78 ShowColosseumMenu, held for the whole session; research/
 //     RE-minigame-signal.md): its menus and results collapse (78 with the controller-exclusion bit 21 outside a
 //     battle; the pause state covers the rest), its fights stay split (12 is not counted under 78,

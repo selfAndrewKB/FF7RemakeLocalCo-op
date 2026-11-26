@@ -8,6 +8,7 @@
 #include "platform/log.h"
 #include "players/field_root.h"
 #include "players/game_state.h"
+#include "views/rail_scene.h"
 #include "views/scene_camera.h"
 
 #include <array>
@@ -112,12 +113,13 @@ Signals Read(const void* managerOne) noexcept
     s.minigameBit = (scene.lockMask & facts::kControlLockMiniGame) != 0;
     // The event camera system's slot on player 1's manager: a scripted talk (the game's own angles and cuts, the HUD
     // off, the speakers alone in frame) or an event; a free talk keeps the field camera's slot (seen live:
-    // Chadley's scripted talk on 18 with cuts, the armed leader's free talk on 24 alone). A field area's rail camera
-    // writes 18 in free play too (research/RE-cutscene-camera-two.md), so the rule takes the slot only
-    // while a scene holds the players (the lock outside player 1's own move, or the cutscene) [ASSUMPTION until a
-    // rail area is played: a rail camera holds no lock].
+    // Chadley's scripted talk on 18 with cuts, the armed leader's free talk on 24 alone). The rule takes the slot only
+    // while a scene holds the players (the lock outside player 1's own move, or the cutscene).
     s.eventCamera = scene_camera::SlotActive(managerOne, facts::kCameraSlotEvent);
     s.sceneHeld   = scene.HoldsAnyone();
+    // A rail camera writes slot 14 and holds no lock (research/RE-rail-camera-collapse.md): the few that frame a story
+    // moment are known by their camera manager's level state, and count while a scene holds the players.
+    s.railScene = rail_scene::Current(state.location) != nullptr;
     return s;
 }
 
@@ -128,13 +130,15 @@ std::wstring SignalsText(const Signals& s)
         return L"the game state is not readable";
     }
     return std::format(L"game state {} ({}, menu kind {}), script menu {}, shop {}, pause widget {}, arena {} (minigame bit {}, "
-                       L"in battle {}), minigame {} (by {}), cutscene {}, event camera {} (scene held {}), bike {}, skippable {}, skip {}, "
+                       L"in battle {}), minigame {} (by {}), cutscene {}, event camera {} (scene held {}), rail scene {}, bike {}, "
+                       L"skippable {}, skip {}, "
                        L"black {}, loading {}, title {}, summon state {} (event {}), battle shot mode {}",
                        players::game_state::StateName(s.gameState), s.gameState, s.menuKind, s.scriptMenu ? L"on" : L"off",
                        s.shopUp ? L"up" : L"down", s.pauseWidget ? L"alive" : L"none", s.arena ? L"on" : L"off",
                        s.minigameBit ? L"on" : L"off", s.inBattle ? L"yes" : L"no", s.minigame ? L"on" : L"off",
                        players::field_root::OnOffOwnerText(s.minigameAct), s.cutscene ? L"playing" : L"no",
-                       s.eventCamera ? L"on" : L"off", s.sceneHeld ? L"yes" : L"no", s.bike ? L"yes" : L"no",
+                       s.eventCamera ? L"on" : L"off", s.sceneHeld ? L"yes" : L"no", s.railScene ? L"on" : L"off",
+                       s.bike ? L"yes" : L"no",
                        s.skippable ? L"on" : L"off", s.skipping ? L"on" : L"off", s.black ? L"on" : L"off",
                        s.loading ? L"on" : L"off", s.title ? L"yes" : L"no", s.summonState, s.summonEvent,
                        s.shotMode == kShotModeNone ? std::wstring(L"none") : std::to_wstring(s.shotMode));

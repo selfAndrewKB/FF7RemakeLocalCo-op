@@ -29,6 +29,9 @@ namespace {
 
 using namespace lss::players::solo_stretch_rules;
 
+const Stretch* ByState(std::wstring_view state) { return lss::world::state_marks_rules::ByState(kStretches, state); }
+bool InArea(std::wstring_view area) { return lss::world::state_marks_rules::InArea(kStretches, area); }
+
 void TestTheVentCrawlIsFoundByBarretsParkedState()
 {
     const Stretch* vent = ByState(L"scg140_40_AI_Barret_duct");
