@@ -2606,11 +2606,13 @@ inline constexpr std::uint8_t  kFieldBattleStateBattle = 2;
 // revive and its leader switch call it for a character outside the battle area): a navmesh point `dist` along the party
 // leader's facing, then EndCharacter_BattleTeleport_FadeIn; false (nothing moved) for the party leader itself or no
 // point. BattleCycleLeader_IsCharInsideBattleArea(sys, char): the leader switch's "inside" test (the character's nav
-// area in a battle area of an active encounter group). The leader switch's gates: the battle system's no-recovery byte
-// (+0x3E8) clear, its +0xDF18 non-zero, the component's action state (+0x611) not KO (13), and after the warp a running
-// field action (char+0xE58 -> +0x159) cut short. The mod adds two stricter guards of its own: no running field action
-// (refused rather than cut short) and the leader switch's "may the leader be left" rule (RE-battle-switch.md: state 2
-// only with flags +0x168 & 0x81), so a member mid-action is not pulled out of it.
+// area in a battle area of an active encounter group). The leader switch's gates: the battle system's boss byte
+// (+0x3E8, the battle scene's Type == Boss) clear, its character count (+0xDF18) non-zero, the component's action state
+// (+0x611) not KO (13), and after the warp a running field action (char+0xE58 -> +0x159) cut short. The mod drops the
+// boss gate (a further player cut off in a boss arena has no other way back) and adds stricter guards of its own: no
+// field control lock (a boss's phase change, a scripted moment), no running field action (refused rather than cut
+// short) and the leader switch's "may the leader be left" rule (RE-battle-switch.md: state 2 only with flags +0x168 &
+// 0x81), so a member mid-action is not pulled out of it.
 // The distance: the GameParam row BattleTeleportNavDistanceChangeCharacter (its FName cached by the game at
 // 0x1459C5278 once the leader switch first ran; the three GameParam tables at 0x145843650, each looked up through the
 // table's vt+0x250 as the game does; ParamFloat at row +0xC), else the game's default 300.
@@ -2654,8 +2656,8 @@ inline constexpr std::uint32_t kEncountMemberOut        = 0x4B;  // non-zero: th
 inline constexpr std::uint32_t kEncountGroupState    = 0x12;
 inline constexpr std::uint32_t kEncountGroupName     = 0x24;
 inline constexpr std::uint32_t kEncountGroupAreaName = 0x2C;
-inline constexpr std::uint32_t  kBattleNoRecovery       = 0x3E8;   // u8 on the battle system: the game warps no member
-inline constexpr std::uint32_t  kBattleRecoveryReady    = 0xDF18;  // u32 on the battle system: non-zero for the warp
+inline constexpr std::uint32_t  kBattleBossScene        = 0x3E8;   // u8 on the battle system: 1 in a boss battle
+inline constexpr std::uint32_t  kBattleCharCount        = 0xDF18;  // u32 on the battle system: its characters, both sides
 inline constexpr std::uint32_t  kBattleCompFlags        = 0x168;   // the battle component's flags (0x81: may leave)
 inline constexpr std::uint8_t   kBattleActionLocked     = 2;     // RE-battle-switch.md: the leader may not be left
 inline constexpr std::uint8_t   kBattleCompMayLeave     = 0x81;  //   ... unless these flags are set

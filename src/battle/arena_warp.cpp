@@ -54,7 +54,7 @@ struct Seat
     bool                          asked = false;  // a double click waits for the next engine tick
 };
 std::array<Seat, players::scopes::kMaxPlayers> g_seats;
-std::uint32_t g_presses = 0, g_fieldPresses = 0, g_warps = 0, g_fromInside = 0, g_refused = 0, g_noPoint = 0;
+std::uint32_t g_presses = 0, g_fieldPresses = 0, g_warps = 0, g_fromInside = 0, g_inBoss = 0, g_refused = 0, g_noPoint = 0;
 std::uint64_t g_reads = 0, g_readsFailed = 0;  // the Dash reads made, and those the game's getter could not answer
 
 using players::field_root::BattleSystem;
@@ -92,16 +92,14 @@ const wchar_t* Refusal(void* battleSystem, void* member) noexcept
     {
         return L"the game is paused or a menu is up";
     }
-    if (players::party_member::PushButtonLocked())
+    if (players::party_member::ControlLockMask() != 0)
     {
-        return L"a push-button event (a switch, a lever, a terminal) holds the party";
+        return L"the game holds the party (a boss's phase change, a scripted moment, a push-button event)";
     }
-    std::uint8_t  noRecovery = 1;
-    std::uint32_t ready = 0;
-    if (!Read(static_cast<const std::uint8_t*>(battleSystem) + facts::kBattleNoRecovery, noRecovery) || noRecovery != 0 ||
-        !Read(static_cast<const std::uint8_t*>(battleSystem) + facts::kBattleRecoveryReady, ready) || ready == 0)
+    std::uint32_t characters = 0;
+    if (!Read(static_cast<const std::uint8_t*>(battleSystem) + facts::kBattleCharCount, characters) || characters == 0)
     {
-        return L"this battle brings no member back";
+        return L"the battle has no characters listed yet";
     }
     const auto state = member_state::ActionState(member);
     if (!state)
@@ -168,18 +166,24 @@ void Run(int seat) noexcept
     {
         ++g_fromInside;
     }
+    std::uint8_t boss = 0;
+    const bool   bossRead = Read(static_cast<const std::uint8_t*>(battleSystem) + facts::kBattleBossScene, boss);
+    if (bossRead && boss != 0)
+    {
+        ++g_inBoss;
+    }
     platform::Log(L"arena warp: {}'s character is brought in front of player 1's character ({:.1f} m; the game's area test: {}; "
-                  L"field lock {:#x})",
+                  L"a boss battle: {})",
                   SeatName(seat), distance / 100.0f, !insideRead ? L"unread" : inside ? L"inside" : L"outside",
-                  players::party_member::ControlLockMask());
+                  !bossRead ? L"unread" : boss != 0 ? L"yes" : L"no");
 }
 
 std::wstring Reading()
 {
-    return std::format(L"{}; Dash presses seen in a battle {}, brought in {} (from inside the fight's area {}), refused {}, nothing moved {}; "
-                       L"Dash presses seen in the field {} (their double clicks: world.party-warp); the further players' Dash "
-                       L"read {} times, unanswered {}",
-                       g_warp != nullptr ? L"on" : L"off", g_presses, g_warps, g_fromInside, g_refused, g_noPoint,
+    return std::format(L"{}; Dash presses seen in a battle {}, brought in {} (from inside the fight's area {}, in a boss battle {}), "
+                       L"refused {}, nothing moved {}; Dash presses seen in the field {} (their double clicks: "
+                       L"world.party-warp); the further players' Dash read {} times, unanswered {}",
+                       g_warp != nullptr ? L"on" : L"off", g_presses, g_warps, g_fromInside, g_inBoss, g_refused, g_noPoint,
                        g_fieldPresses, g_reads, g_readsFailed);
 }
 
@@ -209,9 +213,9 @@ bool Install(const platform::GameImage& image) noexcept
                        .shape = control::Shape::Text,
                        .help  = L"players 2 and 3's characters brought into the fight on a double click of the left stick "
                                 L"(one press of the period key on the keyboard): Dash presses seen in a battle (one per "
-                                L"click), brought in (from inside the fight's area, by the game's test), refused (paused "
-                                L"or a menu up, a scripted event, a battle with no recovery, down, mid-action, a field "
-                                L"action), nothing moved (no navmesh point, or the party leader); and the Dash presses seen "
+                                L"click), brought in (from inside the fight's area, by the game's test; in a boss battle), "
+                                L"refused (paused or a menu up, a scripted event or a boss's phase change, down, mid-action, "
+                                L"a field action), nothing moved (no navmesh point, or the party leader); and the Dash presses seen "
                                 L"in the field, where the same ask brings the character back to player 1's",
                        .get   = [] { return control::Value{Reading()}; }});
     platform::Log(L"arena warp: installed; player 2 or 3 double-clicking the left stick in a battle (the period key, on the keyboard), "
