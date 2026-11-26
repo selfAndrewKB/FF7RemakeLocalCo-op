@@ -18,8 +18,9 @@
 //     take it, so the AI takes it and finishes the move, as the game has it (research/RE-ladder-spot-offer.md);
 //   - a door a level state waits on (world/field_targets.h ListenedDoor: player 1's, and a further player's open sends
 //     none of its signals) counts as reached within kDoorCrossingRadius of it: the AI opens it on its path, as a
-//     companion opens a gate it leads through, and finishes the move;
-//   - it stays on its AI until the level writes its next setting (the move's state changes), then comes back;
+//     companion opens a gate it leads through; once nothing waits on the door, the rest of the move is the player's
+//     again, its point marked, until the hand radius;
+//   - otherwise it stays on its AI until the level writes its next setting (the move's state changes), then comes back;
 //   - a move with no arrival trigger (Tifa's Ch. 4 lead: only the leash needs her) signals nothing: kept throughout.
 // A move whose point is no field point of the loaded level (a follow, an actor's name) cannot be marked: a guide, as
 // before, and so is every needed move under `lead-holder guide`.

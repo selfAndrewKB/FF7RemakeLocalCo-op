@@ -1471,6 +1471,11 @@ catch (...)
     return false;
 }
 
+bool DoorWaitedOn(std::uint64_t name) noexcept
+{
+    return DoorListened(name);
+}
+
 std::wstring Reading() noexcept
 try
 {

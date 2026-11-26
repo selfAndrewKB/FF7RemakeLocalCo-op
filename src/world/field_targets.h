@@ -125,4 +125,8 @@ struct ListenedDoor
 /// no pick has met is not known). False with none. Game thread.
 bool ListenedDoorNear(const platform::GameVector& at, float radius, ListenedDoor& out) noexcept;
 
+/// Whether a level state still waits on the door `name` (its target name), as the listeners were last read (about once
+/// a second). Game thread.
+bool DoorWaitedOn(std::uint64_t name) noexcept;
+
 }  // namespace lss::world::field_targets

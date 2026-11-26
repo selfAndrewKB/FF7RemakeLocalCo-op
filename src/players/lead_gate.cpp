@@ -104,6 +104,7 @@ struct Judgment
     std::wstring  crossing;            // reached at an AI-only spot or a waited-on door on the way instead (empty: at the point)
     std::wstring  crossingWhy;         // why only its AI goes on from there, and what it does there
     float         crossingRadius = 0.0f;
+    std::uint64_t crossingDoor   = 0;  // the waited-on door it went to its AI at: back to its player once nothing waits on it
     std::int64_t  destination = 0;
     GameVector    point;
     std::uint32_t censusTick = 0;
@@ -1038,15 +1039,31 @@ try
     Judgment&  last = JudgmentOf(object);
     Remember(member, object);
     const bool same = last.object == object && last.state == state && last.kind == kind;
-    if (same && lead_keep_rules::ToAi(last.verdict))
+    // A guide, or brought to its mark: holds until the setting ends (its state changes). At a waited-on door only until
+    // its AI opened it: once nothing waits on the door, the rest of the move is its player's again, and its point is
+    // marked again.
+    const bool held       = same && lead_keep_rules::ToAi(last.verdict);
+    const bool doorOpened = held && last.crossingDoor != 0 && !world::field_targets::DoorWaitedOn(last.crossingDoor);
+    if (held && !doorOpened)
     {
-        return last.verdict;  // a guide, or brought to its mark: holds until the setting ends (its state changes)
+        return last.verdict;
     }
     std::uint8_t* root = field_root::Root();
     std::uint8_t* sm   = field_root::StateManager();
     if (root == nullptr || sm == nullptr)
     {
-        return Verdict::Staging;
+        return doorOpened ? last.verdict : Verdict::Staging;
+    }
+    if (doorOpened)
+    {
+        platform::Log(L"lead gate: nothing waits on the door {} now (its AI opened it): {} back to its player, its point {} "
+                      L"marked again",
+                      world::field_targets::NameOf(last.crossingDoor), Name(object), Name(last.destination));
+        last.reached = false;
+        last.crossing.clear();
+        last.crossingWhy.clear();
+        last.crossingRadius = 0.0f;
+        last.crossingDoor   = 0;
     }
     if (!same)
     {
@@ -1112,6 +1129,7 @@ try
             last.crossingWhy    = L"which a level state waits on (only player 1's open or a companion's sends its signal): to its "
                                   L"AI, which opens it on its path";
             last.crossingRadius = lead_keep_rules::kDoorCrossingRadius;
+            last.crossingDoor   = door.name;
             away                = door.distance;
         }
     }
@@ -1152,8 +1170,9 @@ try
     if (last.verdict == Verdict::AtMark && was != Verdict::AtMark && !last.crossing.empty())
     {
         platform::Log(L"lead gate: {} brought within {:.1f} m of the {} (the crossing radius {:.1f} m), {} and finishes the move to "
-                      L"{}; back to its player at the level's next setting",
-                      Name(object), away / 100, last.crossing, last.crossingRadius / 100, last.crossingWhy, Name(last.destination));
+                      L"{}; back to its player {}",
+                      Name(object), away / 100, last.crossing, last.crossingRadius / 100, last.crossingWhy, Name(last.destination),
+                      last.crossingDoor != 0 ? L"once nothing waits on the door" : L"at the level's next setting");
     }
     else if (last.verdict == Verdict::AtMark && was != Verdict::AtMark)
     {
