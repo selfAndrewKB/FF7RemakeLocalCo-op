@@ -87,6 +87,7 @@ struct Seat
     alignas(16) float colorOne[kRoots.size()][4]{};  // player 1's roots' colours while transparent in this seat's pass
     bool         swapped[kRoots.size()]{};           // which pair this seat's pass swapped this frame
     bool         borrowLogged = false;
+    bool         menuCopyStuck = false;  // the setter left the seat's menu permission unchanged (logged once)
     std::int32_t ordinal      = -1;      // the controller's cached leader ordinal, as last seen
 };
 std::array<Seat, players::scopes::kMaxPlayers> g_seats;
@@ -426,8 +427,9 @@ std::wstring GatesReading()
         }
         std::int32_t ordinal = -1;
         Read(static_cast<const std::uint8_t*>(ctrl) + facts::kCommandCtrlLeaderOrdinal, ordinal);
-        return std::format(L"allowed {} live {} hud {} ordinal {}", Byte(ctrl, facts::kCommandCtrlMenuAllowed),
-                           Byte(ctrl, facts::kCommandCtrlInputLive), Byte(ctrl, facts::kCommandCtrlBattleHudMode), ordinal);
+        return std::format(L"allowed {} shut {} live {} hud {} ordinal {}", Byte(ctrl, facts::kCommandCtrlMenuAllowed),
+                           Byte(ctrl, facts::kCommandCtrlMenuShut), Byte(ctrl, facts::kCommandCtrlInputLive),
+                           Byte(ctrl, facts::kCommandCtrlBattleHudMode), ordinal);
     };
     void*         gameMode = nullptr;
     std::uint8_t* state    = nullptr;
@@ -657,13 +659,36 @@ void Tick(int seat, bool seatPlays) noexcept
         return;
     }
     const std::uint8_t allowed = Byte(ctrl1, facts::kCommandCtrlMenuAllowed);
+    const std::uint8_t shut    = Byte(ctrl1, facts::kCommandCtrlMenuShut);
     const std::uint8_t live    = Byte(ctrl1, facts::kCommandCtrlInputLive);
-    if (Byte(s.ctrl, facts::kCommandCtrlMenuAllowed) != allowed)
+    const std::uint8_t ownAllowed = Byte(s.ctrl, facts::kCommandCtrlMenuAllowed);
+    const std::uint8_t ownShut    = Byte(s.ctrl, facts::kCommandCtrlMenuShut);
+    // The seat's pair as the setter leaves it for player 1's permission (shut = !allowed).
+    if (ownAllowed != allowed || ownShut != (allowed ^ 1))
     {
         // Off closes both menus' polls (one of the game's own gates, research/RE-ko-leader-input.md): a script or event
-        // that closes player 1's menu closes the seat's too, so each change is logged.
-        platform::LogDebug(L"command menu: menu allowed {} on {}'s controller (copied from the game's)", allowed, name);
-        platform::WriteGuarded(static_cast<std::uint8_t*>(s.ctrl) + facts::kCommandCtrlMenuAllowed, &allowed, 1);
+        // that closes player 1's menu closes the seat's too. The permission is a pair the menu-open request reads both
+        // halves of, written by the game's setter or inline as one: copied through the setter, so a half the seat missed
+        // (an inline open after a setter close, or either while the seat was out) cannot leave its menu shut. The copy
+        // keeps no rows (keep 0), as every inline writer resets them all; the setter's own calls reach the seat with their
+        // arguments through its repeat, and the last argument's byte alone is not compared.
+        players::scopes::Scope scope(seat, kScopes);
+        if (scope.Held())
+        {
+            double ignored = 0.0;
+            platform::CallGuarded(reinterpret_cast<MenuAllowedFn>(g_menuAllowed.Original()), ignored, s.ctrl, allowed,
+                                  std::uint8_t{0}, Byte(ctrl1, facts::kCommandCtrlMenuArg));
+            const std::uint8_t nowAllowed = Byte(s.ctrl, facts::kCommandCtrlMenuAllowed);
+            const std::uint8_t nowShut    = Byte(s.ctrl, facts::kCommandCtrlMenuShut);
+            const bool         stuck      = nowAllowed == ownAllowed && nowShut == ownShut;  // the setter found no menu widget
+            if (!stuck || !s.menuCopyStuck)
+            {
+                platform::LogDebug(L"command menu: menu allowed {} on {}'s controller (copied from the game's, whose shut byte is "
+                                   L"{}; the seat's pair was allowed {} shut {}, now allowed {} shut {})",
+                                   allowed, name, shut, ownAllowed, ownShut, nowAllowed, nowShut);
+            }
+            s.menuCopyStuck = stuck;
+        }
     }
     if (Byte(s.ctrl, facts::kCommandCtrlInputLive) != live)
     {

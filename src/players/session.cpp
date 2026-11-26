@@ -160,6 +160,7 @@ void Session::Seat::ResetMember() noexcept
     handedToAi      = false;
     holdHand        = false;
     keptThroughLock = false;
+    battleHandFailed = false;
     returnWaitLogged = false;  // the next member's "stays with its AI" line is its own
     hold            = party_member::Wait::None;
     joinedInHold    = false;
@@ -1534,7 +1535,7 @@ try
                           party_member::ControlLockMask(), seat.Name());
             seat.keptThroughLock = false;
         }
-        else
+        else if (party_member::ActorMode(member) != facts::kActorModeBattle)  // a battle cutscene's hand logs itself
         {
             platform::Log(L"the game's leader is with its AI (lock {:#x}) and {}'s member is not: the hand was not heard for it; "
                           L"handed now",
@@ -1677,12 +1678,32 @@ void Session::HandWithLeader(Seat& seat) noexcept
     {
         return;
     }
-    // A lock set in battle (a boss arena, the colosseum) hands the game's leader there too [UNKNOWN whether the
-    // battle AI then runs it]: the member stays the player's until a log shows what the game does with its leader.
+    // In a battle the member goes with the leader only for a level act's cutscene (a boss's phase change, the battle-win
+    // scene), where the battle AI runs the game's leader and the game moves every member to its marks
+    // (party_member::BattleSceneHolds). Another lock in a battle (an arena restriction, a summon's event lock) and a
+    // set play leave it its player's. The act's bits are stored after this hand: the follow check hands a tick later.
+    // A member the player's own switch took stays theirs through the fight: its follow check returns before the
+    // backstop that would give it back.
     if (party_member::ActorMode(member) == facts::kActorModeBattle)
     {
-        platform::LogDebug(L"the game handed its leader to its AI in battle (lock {:#x}); {}'s member stays (unread case)",
-                           party_member::ControlLockMask(), seat.Name());
+        if (!party_member::BattleSceneHolds() || seat.ownSwitch)
+        {
+            platform::LogDebug(L"the game handed its leader to its AI in battle (lock {:#x}); {}'s member stays theirs ({})",
+                               party_member::ControlLockMask(), seat.Name(),
+                               seat.ownSwitch ? L"the player's own switch took it"
+                                              : L"no level cutscene holds the party yet, or a set play runs");
+            return;
+        }
+        seat.handedToAi       = party_member::HandToAi(member);
+        seat.returnWaitLogged = false;
+        if (seat.handedToAi || !seat.battleHandFailed)
+        {
+            platform::Log(L"a battle cutscene holds the party (lock {:#x}): {}'s member goes to its AI with the game's leader: "
+                          L"{}; the member: {}",
+                          party_member::ControlLockMask(), seat.Name(), seat.handedToAi ? L"yes" : L"NO",
+                          party_member::AiDetail(member));
+        }
+        seat.battleHandFailed = !seat.handedToAi;
         return;
     }
     // Player 1's crawl, squeeze or grappling hook locks the field for its own leader only (a crawl
@@ -1739,6 +1760,7 @@ void Session::OnLeaderReturned(void* self) noexcept
     for (int index = 1; index <= kSeatsBuilt; ++index)
     {
         session->seats_[index].keptThroughLock  = false;
+        session->seats_[index].battleHandFailed = false;  // the next battle cutscene's failed hand logs again
         session->seats_[index].returnWaitLogged = false;  // the lock's "stays with its AI" line may have taken it
         session->ReturnWithLeader(session->seats_[index]);
     }

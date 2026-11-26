@@ -1269,6 +1269,11 @@ inline constexpr std::uint32_t kCommandCtrlFieldMenuWeak = 0x2F8;  // Status_C (
 inline constexpr std::uint32_t kCommandCtrlMenuWeak      = 0x300;  // Command_C weak pair
 inline constexpr std::uint32_t kCommandCtrlBattleHudMode = 0x348;  // u8: 1 in battle
 inline constexpr std::uint32_t kCommandCtrlMenuAllowed   = 0x3D5;  // u8, written directly by events on the game's controller
+// The pair's other half: every writer of +0x3D5 (the setter, and the events that inline it) writes +0x49 = !allowed and
+// +0x4A = the setter's last argument; the menu-open request needs +0x49 == 0 as well as +0x3D5 (research/
+// RE-battle-phase-handover.md §3.2).
+inline constexpr std::uint32_t kCommandCtrlMenuShut      = 0x49;   // u8
+inline constexpr std::uint32_t kCommandCtrlMenuArg       = 0x4A;   // u8
 inline constexpr std::uint32_t kCommandCtrlWaitState     = 0x418;  // i32 (low byte read): the menu's wait (slow, tint)
 inline constexpr std::uint32_t kCommandCtrlInputLive     = 0x420;  // u8, written on the game's controller
 inline constexpr std::uint32_t kCommandCtrlSetupPending  = 0x541;  // u8: the tick re-runs Setup
@@ -2126,6 +2131,10 @@ inline constexpr std::uint32_t  kControlLockTreasure   = 0x4;       // _Treasure
 /// whole of Fort Condor; switched by phase through a VR simulator or colosseum session (on/off 78 ShowColosseumMenu
 /// held for the session), off in its fights.
 inline constexpr std::uint32_t  kControlLockMiniGame   = 0x200000;
+/// Bit 0, DisableController: a level act's exclusion row (ActSequence step 2 sets it after the act's on/off flags; step 10
+/// clears both). In a battle it is a boss's phase-change cutscene or the battle-win cutscene; the arena restrictions and
+/// the summon's event lock take bit 1 instead (research/RE-battle-phase-handover.md §1, §5).
+inline constexpr std::uint32_t  kControlLockActs       = 0x1;
 /// The leader funnels: every path that seats player 1 on a character passes PartyManager_SetPartyLeader(PM, actor,
 /// input, force) or its toad twin (PM, actor) before any party-manager write; both open with pushes.
 inline constexpr std::array<std::uint8_t, 16> kSetPartyLeaderEntry{
@@ -2658,6 +2667,10 @@ inline constexpr std::uint32_t kEncountGroupName     = 0x24;
 inline constexpr std::uint32_t kEncountGroupAreaName = 0x2C;
 inline constexpr std::uint32_t  kBattleBossScene        = 0x3E8;   // u8 on the battle system: 1 in a boss battle
 inline constexpr std::uint32_t  kBattleCharCount        = 0xDF18;  // u32 on the battle system: its characters, both sides
+/// The battle system's set-play state (+0x1C0): its held-character count at +0x18, non-zero while a set play (a boss's
+/// scripted jump or warp of named characters) runs; the game's IsReadySetPlay tests it for 0. A set play suspends its
+/// characters' battle AI itself, and a possession would clear that suspension (research/RE-battle-phase-handover.md §2).
+inline constexpr std::uint32_t  kBattleSetPlayCount     = 0x1D8;   // u32 on the battle system
 inline constexpr std::uint32_t  kBattleCompFlags        = 0x168;   // the battle component's flags (0x81: may leave)
 inline constexpr std::uint8_t   kBattleActionLocked     = 2;     // RE-battle-switch.md: the leader may not be left
 inline constexpr std::uint8_t   kBattleCompMayLeave     = 0x81;  //   ... unless these flags are set

@@ -147,13 +147,13 @@ std::uint8_t GameLeaderType() noexcept;
 bool IsFieldLeader(const void* character) noexcept;
 
 /// Why a held `member` must be with its AI now (a ScriptHold wait: a cutscene or event mode, a script's hold on its
-/// field AI, an animation, a guide the level waits on). Null while it may stay. (The battle mode holds nothing: the
-/// battle AI never runs a player-held member; a push-button event or the game's leader handed is the game's own hand, heard
-/// by party_events.)
+/// field AI, an animation, a guide the level waits on). Null while it may stay. (A push-button event or the game's leader
+/// handed, a battle cutscene's included, is the game's own hand, heard by party_events: no script hold.)
 const wchar_t* WhyHeldByScript(void* member) noexcept;
 
-/// The field take test's wait for a `member` whoever holds it (None: free, or in battle), the reason itself: the
-/// session hands a ScriptHold wait's member to its AI keeping its seat, and takes it back at None.
+/// The field take test's wait for a `member` whoever holds it, the reason itself. None: free, or in battle unless a
+/// battle cutscene hands the leader (BattleSceneHolds). The session hands a ScriptHold wait's member to its AI keeping
+/// its seat, and takes it back at None.
 Wait HoldWait(void* member) noexcept;
 
 /// The character's field AI controller (facts::kCharacterFieldAi), or null. Any thread: one guarded read.
@@ -178,6 +178,12 @@ bool InFormation(std::uint8_t type) noexcept;
 /// The player type of a deployed `member` (the formation's row naming its actor); facts::kPlayerTypeNone when it is in no
 /// row or the party cannot be read.
 std::uint8_t TypeOf(void* member) noexcept;
+
+/// In a battle, a level act's cutscene holds the party (the lock's DisableController bit: a boss's phase change, the
+/// battle-win scene) and no set play runs (a set play suspends its own characters, and a possession would clear that).
+/// Then players 2 and 3's members go to their AI with the game's leader and come back with it, as in the field. The
+/// act's bits are stored after the leader's hand: the hand's own call reads them 0, and the next follow check hands.
+bool BattleSceneHolds() noexcept;
 
 /// The field control lock mask (0 when free or unread), and whether its push-button event bit is set.
 std::uint32_t ControlLockMask() noexcept;

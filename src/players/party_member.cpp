@@ -163,7 +163,10 @@ Wait FieldWait(void* member) noexcept
     }
     if (mode == facts::kActorModeBattle)
     {
-        return Wait::None;  // the battle AI never runs a player-held member; the cycle's own tests are player 1's
+        // A level act's cutscene in a battle (a boss's phase change, the battle-win scene) hands every member with the
+        // game's leader, as the field's scenes do; otherwise the battle AI never runs a player-held member (the cycle's
+        // own tests are player 1's).
+        return !LeaderWithPlayer() && BattleSceneHolds() ? Wait::LeaderHanded : Wait::None;
     }
     // A treasure or push-button lock freezes only the interacting character, and a kept talk's lock is player 1's own
     // (LockKeepsMembers): the member is judged by its own state below (an event's listed actor is already in the cinema
@@ -596,6 +599,18 @@ bool LeaderWithPlayer() noexcept
 {
     void* leader = field_root::PartyLeader(facts::kLeaderCurrent);
     return leader != nullptr && actor_fields::PlayerSlot(leader) != nullptr;
+}
+
+bool BattleSceneHolds() noexcept
+{
+    if (!field_root::InBattle() || (ControlLockMask() & facts::kControlLockActs) == 0)
+    {
+        return false;
+    }
+    void* const   system  = field_root::BattleSystem();
+    std::uint32_t setPlay = 1;  // unread counts as running: a possession would clear a set play's own suspension
+    return system != nullptr && Read(static_cast<const std::uint8_t*>(system) + facts::kBattleSetPlayCount, setPlay) &&
+           setPlay == 0;
 }
 
 namespace {
