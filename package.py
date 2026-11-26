@@ -110,6 +110,10 @@ def main() -> int:
             sys.exit(f"no {name} in the repository")
         files.append((f"{mod}/{name}", (ROOT / name).read_bytes()))
     files.append((f"{mod}/LICENSE-UE4SS", (UE4SS / "LICENSE").read_bytes()))
+    miniz = ROOT / "third_party" / "miniz" / "LICENSE"  # built into the DLL (the bug report's zip): its notice ships
+    if not miniz.exists():
+        sys.exit(f"no {miniz.relative_to(ROOT)}")
+    files.append((f"{mod}/LICENSE-miniz", miniz.read_bytes()))
     files += game_config()
 
     out = zip_path(version, args.nexus)

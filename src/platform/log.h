@@ -1,6 +1,7 @@
 #pragma once
 
-// The mod's log: one line per event, written to UE4SS.log with a "[LocalSplitScreen]" prefix.
+// The mod's log: one line per event, written to UE4SS.log with a "[LocalSplitScreen]" prefix and to the session's own log
+// file (platform/log_file.h).
 //
 // Every line has a level. The log writes the levels up to the current one (Debug at start; the console command
 // `log-level` changes it at run time):

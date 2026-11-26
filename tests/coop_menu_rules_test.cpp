@@ -41,10 +41,12 @@ void EveryOptionHasMenuText()
         EXPECT(std::wcslen(option->label) > 0);
         EXPECT(std::wcslen(option->menuHelp) > 0);
         EXPECT(option->wordLabels.size() == option->words.size());
-        for (const wchar_t* name : option->wordLabels)
+        for (std::size_t i = 0; i < option->wordLabels.size(); ++i)
         {
-            EXPECT(std::wcslen(name) > 0);
+            // An action's first name is empty (its value column a button's); the name its press runs is shown.
+            EXPECT(std::wcslen(option->wordLabels[i]) > 0 || (option->action && i == 0));
         }
+        EXPECT(!option->action || option->words.size() == 2);  // an action: its resting word, the word a press runs
     }
 }
 
@@ -52,7 +54,7 @@ void EveryOptionHasMenuText()
 void PageFromTheTable()
 {
     const auto page = BuildPage();
-    EXPECT(page.size() == 3);
+    EXPECT(page.size() == 4);  // Screens, Battle, Experimental, Support
     EXPECT(page.size() <= kCategoryKeys.size());
     std::set<int>          rows;
     std::set<std::uint8_t> keys;

@@ -5,7 +5,7 @@ cmake_minimum_required(VERSION 3.18)
 #
 # This is a standalone CMake root. The one external dependency is RE-UE4SS, which provides the `UE4SS`
 # target the mod links against; the checkout must be the commit of the UE4SS the game runs (README.md, Building).
-project(LocalSplitScreen CXX)
+project(LocalSplitScreen C CXX)  # C: third_party/miniz, the bug report's zip
 
 set(UE4SS_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/deps/RE-UE4SS"
     CACHE PATH "Path to the RE-UE4SS checkout that provides the UE4SS target")
@@ -70,6 +70,10 @@ add_library(LocalSplitScreen SHARED
     src/platform/image.cpp
     src/platform/instruction_patch.cpp
     src/platform/log.cpp
+    src/platform/log_file.cpp
+    src/platform/bug_report.cpp
+    src/platform/module_folder.cpp
+    third_party/miniz/miniz.c
     src/platform/module_pin.cpp
     src/platform/name_text.cpp
     src/platform/object_class.cpp
@@ -207,6 +211,11 @@ add_library(LocalSplitScreen SHARED
 target_include_directories(LocalSplitScreen PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_compile_features(LocalSplitScreen PRIVATE cxx_std_20)
 target_link_libraries(LocalSplitScreen PUBLIC UE4SS)
+target_link_libraries(LocalSplitScreen PRIVATE shell32 ole32)  # platform/bug_report: the Documents folder
+# miniz (MIT, third_party/miniz/LICENSE), as released: its own warnings are not the mod's; no zlib names exported.
+target_include_directories(LocalSplitScreen PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/miniz")
+set_source_files_properties(third_party/miniz/miniz.c PROPERTIES COMPILE_OPTIONS "/W0"
+                            COMPILE_DEFINITIONS "MINIZ_NO_ZLIB_COMPATIBLE_NAMES")
 
 # ------------------------------------------------------------------------------------------------
 # The setup app: picks the monitors and writes LocalSplitScreen.ini; shares the mod's row rules and settings table
@@ -840,6 +849,13 @@ add_executable(StuckSpotRulesTests
 target_include_directories(StuckSpotRulesTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_compile_features(StuckSpotRulesTests PRIVATE cxx_std_20)
 add_test(NAME stuck_spot_rules COMMAND StuckSpotRulesTests)
+
+add_executable(LogFileRulesTests
+    tests/log_file_rules_test.cpp
+)
+target_include_directories(LogFileRulesTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_compile_features(LogFileRulesTests PRIVATE cxx_std_20)
+add_test(NAME log_file_rules COMMAND LogFileRulesTests)
 
 add_executable(StateSlotsWalkTests
     tests/state_slots_walk_test.cpp

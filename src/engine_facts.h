@@ -4140,6 +4140,23 @@ inline constexpr std::size_t kRedirectFirstBytes = 5;  // the five bytes both va
 inline constexpr std::uint32_t kOptionsInGame      = 0x3C0;  // u8: Create's inGame (1 from the main menu, 0 from the title)
 inline constexpr std::uint32_t kOptionsState       = 0x360;  // u8: 1 categories, 2 rows, 4 value list, 5 editing, 8 closing
 inline constexpr std::uint8_t  kOptionsStateClosing = 8;     // then its own tick takes it out of the overlay, state 0
+inline constexpr std::uint8_t  kOptionsStateCategories = 1;  // the category list showing (as Open leaves it)
+inline constexpr std::uint8_t  kOptionsStateList       = 2;  // a category's rows listed: the one state a row press acts in
+/// The presses (research/RE-options-press.md), each reached only through its UFunction's exec thunk, which calls it once
+/// with a plain `call rel32` inside one block (pad, keyboard and the scroll box's press delegate all come through it).
+/// The row press, void(page, i32 row): plays UI002_OK in any state, then acts only in state 2 (a List row's pull-down,
+/// state 4; a Range row's gauge, state 5). The category press, void(page, i32 index into the order, u8 flag): state 2 (3
+/// for keys 5 and 6) whatever the state, the row count, row 0 selected, MainList_In.
+inline constexpr std::array<std::uint8_t, 16> kOptionsPressEntry{
+    0x40, 0x55, 0x57, 0x48, 0x8D, 0x6C, 0x24, 0xE8, 0x48, 0x81, 0xEC, 0x18, 0x01, 0x00, 0x00, 0x48};
+inline constexpr platform::FunctionFact kOptionsPress{L"UEndNewOptionsMenu__OnOptionListPressedItem", 0x1412D9AE0,
+                                                      kOptionsPressEntry};
+inline constexpr std::uintptr_t kOptionsPressCall = 0x141B785B6;  // in its exec thunk
+inline constexpr std::array<std::uint8_t, 16> kOptionsCategoryPressEntry{
+    0x44, 0x88, 0x44, 0x24, 0x18, 0x55, 0x53, 0x57, 0x41, 0x55, 0x48, 0x8D, 0x6C, 0x24, 0xC1, 0x48};
+inline constexpr platform::FunctionFact kOptionsCategoryPress{L"UEndNewOptionsMenu__OnCategoryListPressedItem", 0x1412D86E0,
+                                                              kOptionsCategoryPressEntry};
+inline constexpr std::uintptr_t kOptionsCategoryPressCall = 0x141B788A9;  // in its exec thunk
 /// The rows' heading: a category's press sets the page's Txt_Title from g_OptionsMenu_CategoryHeadingIds[key] (.rdata,
 /// const wchar_t*[8], read only there, copied into the text; keys above 7 get none); Back to the categories clears it.
 inline constexpr std::uintptr_t kOptionsHeadings     = 0x144BDBCA0;

@@ -81,7 +81,8 @@ inline std::wstring KeptRaw(std::wstring_view raw)
 }
 
 /// The whole file for these readings (one per row of kOptions, in its order): a header, then each section once, each
-/// option with its Co-op page name and help, its words and default, and its value line.
+/// option with its Co-op page name and help, its words and default, and its value line. A Co-op page action (and a
+/// section holding only actions) is left out.
 inline std::wstring FileText(std::span<const Reading, kOptions.size()> readings)
 {
     std::wstring text = CommentLines(
@@ -97,6 +98,10 @@ inline std::wstring FileText(std::span<const Reading, kOptions.size()> readings)
     {
         const Option&  option  = *kOptions[i];
         const Reading& reading = readings[i];
+        if (option.action)
+        {
+            continue;  // a Co-op page action holds no choice
+        }
         if (section == nullptr || std::wstring_view(section) != option.section)
         {
             section = option.section;
@@ -194,7 +199,7 @@ inline std::array<Reading, kOptions.size()> ReadFile(const std::wstring& path)
     for (std::size_t i = 0; i < kOptions.size(); ++i)
     {
         std::wstring text;
-        if (exists)
+        if (exists && !kOptions[i]->action)
         {
             wchar_t    buffer[1024]{};  // room for every monitor's device path
             const auto length = GetPrivateProfileStringW(kOptions[i]->section, kOptions[i]->key, L"", buffer,

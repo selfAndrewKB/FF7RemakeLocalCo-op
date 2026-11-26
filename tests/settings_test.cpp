@@ -77,7 +77,7 @@ void TableConsistent()
             open = option->section;
         }
     }
-    EXPECT(kOptions.size() == 25);
+    EXPECT(kOptions.size() == 26);
     // The HUD size: 0.75 to 1.50 in steps of 0.05, 1.00 (today's) by default, each word naming its factor.
     EXPECT(kHudScale.words.size() == 16 && std::wcscmp(kHudScale.fallback, L"1.00") == 0);
     EXPECT(std::wcscmp(kHudScaleWords.front(), L"0.75") == 0 && std::wcscmp(kHudScaleWords.back(), L"1.50") == 0);
@@ -193,10 +193,18 @@ void FileTextFromTable()
     for (std::size_t i = 0; i < kOptions.size(); ++i)
     {
         const Option& option = *kOptions[i];
+        if (option.action)
+        {
+            // A Co-op page action is never in the file: its key, its name, and a section of its own alone.
+            EXPECT(Count(text, std::wstring(L"\r\n") + option.key + L" = ") == 0);
+            EXPECT(Count(text, std::wstring(L"; ") + option.label + L": ") == 0);
+            continue;
+        }
         EXPECT(Count(text, std::wstring(L"\r\n") + option.key + L" = ") == 1);
         EXPECT(Count(text, std::wstring(L"; ") + option.label + L": ") == 1);
         EXPECT(Count(text, std::wstring(L"[") + option.section + L"]\r\n") == 1);
     }
+    EXPECT(Count(text, std::wstring(L"[") + kBugReport.section + L"]\r\n") == 0);  // its section holds nothing else
     EXPECT(text.find(L"\r\nmulti-monitor = off\r\n") != std::wstring::npos);
     EXPECT(text.find(L"\r\ncolumn-order = 213\r\n") != std::wstring::npos);
     EXPECT(text.find(L"\r\nbattle-warps = sometimes\r\n") != std::wstring::npos);
@@ -249,6 +257,11 @@ void FileWrittenAndReadBack()
     for (std::size_t i = 0; i < kOptions.size(); ++i)
     {
         const Reading back = ReadBack(path, *kOptions[i]);
+        if (kOptions[i]->action)
+        {
+            EXPECT(back.word == kOptions[i]->fallback && back.source == Source::Default);  // never read from the file
+            continue;
+        }
         // A default is written out and reads back as the file's, except an empty one, which is no word in the file.
         const bool emptyDefault = readings[i].source == Source::Default && readings[i].word.empty();
         EXPECT(back.word == readings[i].word &&

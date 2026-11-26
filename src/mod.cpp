@@ -23,6 +23,7 @@
 #include "engine_facts.h"
 #include "hud/overlay_pass.h"
 #include "modules.h"
+#include "platform/bug_report.h"
 #include "platform/game_thread.h"
 #include "platform/guarded.h"
 #include "platform/image.h"
@@ -75,7 +76,7 @@
 
 namespace {
 
-constexpr const wchar_t* kVersion = L"1.2.11-story-talks";  // the one version string (the log, UE4SS and the setup app)
+constexpr const wchar_t* kVersion = L"1.2.12-bug-report";  // the one version string (the log, UE4SS and the setup app)
 
 using lss::platform::Log;
 namespace Hook = RC::Unreal::Hook;
@@ -269,6 +270,7 @@ public:
     {
         Log(L"v{} starting", kVersion);
         lss::platform::settings::Load();  // the settings file, read once; each option's owner applies its word at install
+        lss::platform::bug_report::Install(kVersion, L"FINAL FANTASY VII REMAKE");  // the game's folder in My Games
         const auto image = lss::platform::GameImage::Locate();
         if (image)
         {

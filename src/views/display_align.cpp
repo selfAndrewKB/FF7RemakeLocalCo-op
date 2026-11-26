@@ -1,7 +1,7 @@
 #include "views/display_align.h"
 
 #include "platform/log.h"
-#include "platform/settings.h"
+#include "platform/module_folder.h"
 #include "views/display_move.h"
 #include "views/record_file.h"
 
@@ -33,14 +33,9 @@ using display_move::kSetupExe;
 std::vector<Entry> g_entries;       // the record while the monitors are moved; only those that moved say where to
 HANDLE             g_guard = nullptr;  // the guard process, once started
 
-std::filesystem::path ModFolder()
-{
-    return std::filesystem::path(platform::settings::Path()).parent_path();
-}
-
 std::wstring RecordPath()
 {
-    return (ModFolder() / record_file::kName).wstring();
+    return (platform::ModFolder() / record_file::kName).wstring();
 }
 
 /// One guard per game: it lives until the game ends and acts only if a record is there. It inherits a handle to this process
@@ -56,7 +51,7 @@ bool GuardRunning()
         CloseHandle(g_guard);
         g_guard = nullptr;
     }
-    const std::wstring exe = (ModFolder() / kSetupExe).wstring();
+    const std::wstring exe = (platform::ModFolder() / kSetupExe).wstring();
     if (GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES)
     {
         platform::LogWarning(L"window span: {} is not there, so nothing could put the monitors back after a crash", exe);

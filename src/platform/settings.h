@@ -10,8 +10,8 @@
 // described once. A word is read trimmed, lower-cased and with its spaces and commas removed (`1 3 2`, `1, 3, 2`
 // and `132` are one word).
 // A missing file or key is the default. The file is the table's own: Load writes it from the table after reading it
-// (platform/settings_write.h: every option with its Co-op page name, help, words and default, the values kept, a key
-// the table no longer has dropped), so nothing in it is a hand-kept copy that can go stale; the repository ships no
+// (platform/settings_write.h: every option but a Co-op page action, with its Co-op page name, help, words and default,
+// the values kept, a key the table no longer has dropped), so nothing in it is a hand-kept copy that can go stale; the repository ships no
 // copy. The Co-op page saves each choice it applies the same way (Save); the console and the keys change an option for
 // the session only. Judge, WordList, WhyText, InvalidText and the file text and write need no game and are tested on
 // the host (tests/settings_test.cpp). Game thread.
@@ -49,6 +49,9 @@ struct Option
     // A row in the game's own Options screen instead (Camera & Controls, after the game's Responsiveness): a Range row
     // over `words`, its values counted from 1 (menu/coop_menu_rules.h RowMin).
     bool                            gameScreen = false;
+    // A Co-op page row that does something rather than holds a choice: a press runs its command with its second word. It
+    // is never read from or written to the file, and always reads its first word.
+    bool                            action = false;
 };
 
 /// The option has a row on the Co-op page.
@@ -346,6 +349,20 @@ inline constexpr Option kTalkFollow{  // world/talk_gather, players/session
     true, L"Gather Party for Conversations", kOnOffLabels,
     L"Whether Player 1 speaking to an NPC gathers other players from their current location."};
 
+// The bug report (platform/bug_report): the one row of the Co-op page's Support category, which shows as a "Save Bug
+// Report" button: a press of the category, or of its row, saves one (menu/coop_page). The row's value column stays
+// empty, as a button's; its second name shows only in the list a press opens if the row press is not followed.
+inline constexpr std::array<const wchar_t*, 2> kBugReportWords{L"ready", L"save"};
+inline constexpr std::array<const wchar_t*, 2> kBugReportLabels{L"", L"Save Now"};
+inline constexpr Option kBugReport{  // platform/bug_report
+    L"Support", L"bug-report", kBugReportWords, L"ready",
+    L"save saves a bug report zip in the mod's reports folder: the newest logs, the settings files and a crash dump "
+    L"written since, if any",
+    false, L"Save Bug Report", kBugReportLabels,
+    L"Saves a zip to attach to a bug report: the latest logs, the settings and a recent crash dump if there is one. Find "
+    L"it in Mods\\LocalSplitScreen\\reports.",
+    false, false, false, true};
+
 // Players 2 and 3's camera responsiveness (players/seat_responsiveness): the game's own Responsiveness levels, 1 to 5,
 // player 1's being the game's option.
 inline constexpr std::array<const wchar_t*, 5> kResponsivenessWords{L"1", L"2", L"3", L"4", L"5"};
@@ -378,7 +395,7 @@ inline constexpr std::array kOptions{&kMultiMonitor, &kMonitors,    &kColumnOrde
                                      &kVerticalFov,  &kHudScale,    &kHudScaleTwo,  &kHudScaleThree,  &kMenuSlow,         &kBattleWarps,
                                      &kEnemyDamage,  &kEnemyHp,     &kBossHp,
                                      &kEnemyStagger, &kExpGain,     &kApGain,       &kLeadHolder,     &kAreaLevels,       &kTalkGather,
-                                     &kTalkFollow,   &kResponsivenessTwo, &kResponsivenessThree, &kConsole};
+                                     &kTalkFollow,   &kBugReport,   &kResponsivenessTwo, &kResponsivenessThree, &kConsole};
 
 /// The option is a row of the table (Of and Why answer by the row).
 consteval bool Listed(const Option& option)
@@ -392,7 +409,8 @@ consteval bool Listed(const Option& option)
 static_assert(Listed(kMultiMonitor) && Listed(kMonitors) && Listed(kColumnOrder) && Listed(kTwoPlayerSplit) && Listed(kThreePlayerSplit) &&
                   Listed(kHorizontalFov) && Listed(kVerticalFov) && Listed(kHudScale) && Listed(kHudScaleTwo) && Listed(kHudScaleThree) && Listed(kMenuSlow) && Listed(kBattleWarps) && Listed(kEnemyDamage) && Listed(kEnemyHp) && Listed(kBossHp) &&
                   Listed(kEnemyStagger) && Listed(kExpGain) && Listed(kApGain) && Listed(kLeadHolder) && Listed(kAreaLevels) &&
-                  Listed(kTalkGather) && Listed(kTalkFollow) && Listed(kResponsivenessTwo) && Listed(kResponsivenessThree) &&
+                  Listed(kTalkGather) && Listed(kTalkFollow) && Listed(kBugReport) && Listed(kResponsivenessTwo) &&
+                  Listed(kResponsivenessThree) &&
                   Listed(kConsole),
               "every option is a row of kOptions");
 

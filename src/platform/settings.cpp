@@ -1,6 +1,7 @@
 #include "platform/settings.h"
 
 #include "platform/log.h"
+#include "platform/module_folder.h"
 #include "platform/settings_write.h"
 
 #include <algorithm>
@@ -61,7 +62,7 @@ std::wstring KeysNotInTable(const std::wstring& path)
         for (const std::wstring& key : list(section.c_str(), path))
         {
             const bool known = std::any_of(kOptions.begin(), kOptions.end(), [&](const Option* o) {
-                return _wcsicmp(o->section, section.c_str()) == 0 && _wcsicmp(o->key, key.c_str()) == 0;
+                return !o->action && _wcsicmp(o->section, section.c_str()) == 0 && _wcsicmp(o->key, key.c_str()) == 0;  // an action is never in the file
             });
             if (!known)
             {
@@ -90,22 +91,10 @@ const wchar_t* SourceWord(Source source) noexcept
 
 std::wstring Path()
 {
-    HMODULE module = nullptr;
-    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                            reinterpret_cast<LPCWSTR>(&Path), &module))
-    {
-        return {};
-    }
-    wchar_t    buffer[MAX_PATH * 2]{};
-    const auto length = GetModuleFileNameW(module, buffer, static_cast<DWORD>(std::size(buffer)));
-    if (length == 0 || length >= std::size(buffer))
-    {
-        return {};
-    }
     try
     {
-        // <mod>/dlls/main.dll -> <mod>/LocalSplitScreen.ini
-        return (std::filesystem::path(buffer).parent_path().parent_path() / kFileName).wstring();
+        const std::filesystem::path mod = ModFolder();
+        return mod.empty() ? std::wstring{} : (mod / kFileName).wstring();
     }
     catch (...)
     {
@@ -122,11 +111,15 @@ void Load()
     for (std::size_t i = 0; i < kOptions.size(); ++i)
     {
         const Option& option = *kOptions[i];
+        if (option.action)
+        {
+            continue;  // a Co-op page action holds no choice
+        }
         if (g_readings[i].source == Source::Invalid)
         {
             LogWarning(L"settings: {}", InvalidText(option, g_readings[i]));
         }
-        summary += std::format(L"{}{} = {} ({})", i == 0 ? L"" : L", ", option.key, g_readings[i].word, SourceWord(g_readings[i].source));
+        summary += std::format(L"{}{} = {} ({})", summary.empty() ? L"" : L", ", option.key, g_readings[i].word, SourceWord(g_readings[i].source));
     }
     if (exists)
     {
@@ -184,6 +177,11 @@ std::wstring Why(const Option& option)
 
 bool Save(const Option& option, const std::wstring& word)
 {
+    if (option.action)
+    {
+        LogWarning(L"settings: [{}] {} is a Co-op page action, never saved", option.section, option.key);
+        return false;
+    }
     const auto    index   = IndexOf(option);
     const Reading judged  = Judge(option, word);
     if (!index || judged.source != Source::File)

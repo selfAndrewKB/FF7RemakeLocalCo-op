@@ -6,6 +6,7 @@
 #include "platform/guarded.h"
 #include "platform/image.h"
 #include "platform/log.h"
+#include "platform/module_folder.h"
 #include "platform/vtable_entry.h"
 
 #include <array>
@@ -555,17 +556,8 @@ void ApplyIdle(std::uint32_t windows, std::uint32_t muted, const wchar_t* why)
 /// The module an address lies in, for the install line.
 std::wstring ModuleOf(std::uintptr_t address)
 {
-    HMODULE module = nullptr;
-    wchar_t path[MAX_PATH] = {};
-    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                            reinterpret_cast<LPCWSTR>(address), &module) ||
-        GetModuleFileNameW(module, path, MAX_PATH) == 0)
-    {
-        return L"no module";
-    }
-    const std::wstring full(path);
-    const auto         slash = full.find_last_of(L"\\/");
-    return slash == std::wstring::npos ? full : full.substr(slash + 1);
+    const std::wstring name = platform::ModuleNameAt(address);
+    return name.empty() ? std::wstring(L"no module") : name;
 }
 
 /// Logs the engine's other input devices. At install.

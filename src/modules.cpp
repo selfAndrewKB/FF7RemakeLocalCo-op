@@ -37,6 +37,7 @@
 #include "hud/second_image.h"
 #include "hud/ui_effect_pass.h"
 #include "hud/ui_targets.h"
+#include "platform/bug_report.h"
 #include "platform/guarded.h"
 #include "platform/log.h"
 #include "players/actor_fields.h"
@@ -923,6 +924,10 @@ void TickAfterSession(const Frame& frame) noexcept
     TickWorld(frame);
     TickHud(frame);
     menu::coop_menu::Tick();
+    if (auto outcome = platform::bug_report::TakeOutcome())
+    {
+        hud::save_notice::Show(std::move(*outcome), 8);  // where the zip went, or why there is none
+    }
     hud::view_window::Tick();
 }
 

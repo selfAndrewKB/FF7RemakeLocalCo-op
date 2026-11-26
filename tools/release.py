@@ -5,8 +5,8 @@ beside them in dist/, for upload by hand.
     python tools/release.py v1.0.0 --notes "..." --dry-run       everything but the release and the GitHub tag check
 
 Refused unless the zips are the tag's: the tag names the version src/mod.cpp carries (v1.0.0 for "1.0.0", v1.1.0
-for "1.1.0-name"); the working tree has no tracked changes and src/ and setup/ no untracked files; nothing
-the zips are built from differs between the tag and HEAD (src/, setup/, CMakeLists.txt, the licences, package.py), so
+for "1.1.0-name"); the working tree has no tracked changes and src/, setup/ and third_party/ no untracked files;
+nothing the zips are built from differs between the tag and HEAD (src/, setup/, third_party/, CMakeLists.txt, the licences, package.py), so
 HEAD may be a later commit of tooling or documentation; the RE-UE4SS checkout has no changes and is the one the build
 uses; and, for a real release, the tag on GitHub is the same commit. It runs package.py (build, host tests, the release
 zip) and package.py --no-build --nexus (without the setup app), then gh release create with the release zip and
@@ -24,7 +24,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 import package  # noqa: E402  (its version reader and number, zip names, build configuration, UE4SS release and runner)
 
-BUILT_FROM = ["src", "setup", "CMakeLists.txt", "LICENSE", "LICENSE-EXCEPTION", "package.py"]
+BUILT_FROM = ["src", "setup", "third_party", "CMakeLists.txt", "LICENSE", "LICENSE-EXCEPTION", "package.py"]
 
 
 def git(*args: str, check: bool = True) -> str:
@@ -48,8 +48,8 @@ def remote_tag_commit(tag: str) -> str:
 def checked_sources(tag: str) -> None:
     if git("status", "--porcelain", "--untracked-files=no"):
         sys.exit("the working tree has tracked changes: commit or stash them first")
-    if git("status", "--porcelain", "--untracked-files=all", "--", "src", "setup"):
-        sys.exit("src/ or setup/ has untracked files the build may pick up: remove or commit them first")
+    if git("status", "--porcelain", "--untracked-files=all", "--", "src", "setup", "third_party"):
+        sys.exit("src/, setup/ or third_party/ has untracked files the build may pick up: remove or commit them first")
     if subprocess.run(["git", "-C", str(ROOT), "diff", "--quiet", tag, "HEAD", "--", *BUILT_FROM]).returncode != 0:
         sys.exit(f"what the zips are built from differs between {tag} and HEAD: check out {tag} to release it")
     if subprocess.run(["git", "-C", str(package.UE4SS), "status", "--porcelain"], capture_output=True, text=True).stdout.strip():

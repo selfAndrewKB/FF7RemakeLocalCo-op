@@ -1,0 +1,141 @@
+#pragma once
+
+// The log files' names and their cycling (platform/log_file.h), as pure rules: a name is
+// "LocalSplitScreen-YYYYMMDD-HHMMSS.log" in UTC, or "LocalSplitScreen-YYYYMMDD-HHMMSS-N.log" for a later session started
+// in the same second (N from 2 to 99, no leading zero), exactly as NameOf writes them. Anything else in the folder is
+// never one of them, so never deleted. The newest are the greatest (time, N) pairs.
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace lss::platform::log_file_rules {
+
+inline constexpr std::wstring_view kPrefix    = L"LocalSplitScreen-";
+inline constexpr std::wstring_view kExtension = L".log";
+inline constexpr std::uint32_t     kMaxSecond = 99;  // the most sessions one second may name
+
+/// A log file's place in time: its UTC stamp (YYYYMMDDHHMMSS as a number) and its same-second number (1 without one).
+struct Key
+{
+    std::uint64_t stamp  = 0;
+    std::uint32_t second = 1;
+    bool operator<(const Key& other) const noexcept
+    {
+        return stamp != other.stamp ? stamp < other.stamp : second < other.second;
+    }
+};
+
+/// The digits of `text` as a number; nothing if `text` is empty, longer than 9 digits or holds anything else.
+inline std::optional<std::uint64_t> Digits(std::wstring_view text) noexcept
+{
+    if (text.empty() || text.size() > 9)
+    {
+        return std::nullopt;
+    }
+    std::uint64_t value = 0;
+    for (const wchar_t c : text)
+    {
+        if (c < L'0' || c > L'9')
+        {
+            return std::nullopt;
+        }
+        value = value * 10 + static_cast<std::uint64_t>(c - L'0');
+    }
+    return value;
+}
+
+/// The key of a log file's name (no folder); nothing for any other name.
+inline std::optional<Key> KeyOf(std::wstring_view name) noexcept
+{
+    if (name.size() <= kPrefix.size() + kExtension.size() || !name.starts_with(kPrefix) || !name.ends_with(kExtension))
+    {
+        return std::nullopt;
+    }
+    const std::wstring_view body = name.substr(kPrefix.size(), name.size() - kPrefix.size() - kExtension.size());
+    // "YYYYMMDD-HHMMSS", then optionally "-N".
+    if (body.size() < 15 || body[8] != L'-')
+    {
+        return std::nullopt;
+    }
+    const auto date = Digits(body.substr(0, 8));
+    const auto time = Digits(body.substr(9, 6));
+    if (!date || !time)
+    {
+        return std::nullopt;
+    }
+    Key key{*date * 1000000 + *time, 1};
+    if (body.size() == 15)
+    {
+        return key;
+    }
+    if (body[15] != L'-')
+    {
+        return std::nullopt;
+    }
+    const std::wstring_view number = body.substr(16);
+    const auto              second = Digits(number);
+    if (!second || number.front() == L'0' || *second < 2 || *second > kMaxSecond)
+    {
+        return std::nullopt;
+    }
+    key.second = static_cast<std::uint32_t>(*second);
+    return key;
+}
+
+/// The file name for a session started at `stamp` (YYYYMMDDHHMMSS) as the `second`-th of that second (1: no number).
+inline std::wstring NameOf(std::uint64_t stamp, std::uint32_t second)
+{
+    std::wstring digits = std::to_wstring(stamp);
+    digits.insert(0, digits.size() < 14 ? 14 - digits.size() : 0, L'0');
+    std::wstring name(kPrefix);
+    name += digits.substr(0, 8);
+    name += L'-';
+    name += digits.substr(8, 6);
+    if (second > 1)
+    {
+        name += L'-';
+        name += std::to_wstring(second);
+    }
+    name += kExtension;
+    return name;
+}
+
+/// The log files among `names`, newest first; other names left out.
+inline std::vector<std::wstring> NewestFirst(const std::vector<std::wstring>& names)
+{
+    std::vector<std::pair<Key, std::wstring>> logs;
+    for (const auto& name : names)
+    {
+        if (const auto key = KeyOf(name))
+        {
+            logs.emplace_back(*key, name);
+        }
+    }
+    std::sort(logs.begin(), logs.end(), [](const auto& a, const auto& b) { return b.first < a.first; });
+    std::vector<std::wstring> sorted;
+    sorted.reserve(logs.size());
+    for (auto& log : logs)
+    {
+        sorted.push_back(std::move(log.second));
+    }
+    return sorted;
+}
+
+/// The log files among `names` to delete so that `keep` remain: all but the newest `keep`.
+inline std::vector<std::wstring> ToDelete(const std::vector<std::wstring>& names, std::size_t keep)
+{
+    auto sorted = NewestFirst(names);
+    if (sorted.size() <= keep)
+    {
+        return {};
+    }
+    return {sorted.begin() + static_cast<std::ptrdiff_t>(keep), sorted.end()};
+}
+
+}  // namespace lss::platform::log_file_rules
