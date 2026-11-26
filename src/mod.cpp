@@ -49,9 +49,11 @@
 #include "views/column_rules.h"
 #include "views/column_source.h"
 #include "views/columns.h"
+#include "views/letterbox_patch.h"
 #include "views/main_camera_shape.h"
 #include "views/mirror_player.h"
 #include "views/scene_camera.h"
+#include "views/split_fov.h"
 #include "views/whole_screen.h"
 #include "views/window_span.h"
 #include "world/shop_act.h"
@@ -73,7 +75,7 @@
 
 namespace {
 
-constexpr const wchar_t* kVersion = L"1.2.9-movie-bars-menu-frame";  // the one version string (the log, UE4SS and the setup app)
+constexpr const wchar_t* kVersion = L"1.2.10-wide-scenes";  // the one version string (the log, UE4SS and the setup app)
 
 using lss::platform::Log;
 namespace Hook = RC::Unreal::Hook;
@@ -389,8 +391,14 @@ private:
         {
             managers[static_cast<std::size_t>(place)] = CameraManagerOf(place);
         }
-        lss::views::main_camera_shape::Tick(std::span<void* const>(managers.data(), static_cast<std::size_t>(std::max(columns_.count, 1))),
-                                            columns.viewsWanted && columns_.count >= 2 && !singleView_.Single());
+        // A real-time scene the game collapses to the single view in one window keeps the window's width, while the
+        // letterbox patch draws the views in the window's own pixels (a further player in).
+        using lss::views::main_camera_shape::Fill;
+        const bool views = columns.viewsWanted && columns_.count >= 2 && !singleView_.Single();
+        const bool scene = lss::views::letterbox_patch::Applied() && singleView_.Single() && lss::views::whole_screen::SceneShown();
+        const Fill fill  = views ? Fill::Views : scene ? Fill::Scene : Fill::None;
+        lss::views::main_camera_shape::Tick(std::span<void* const>(managers.data(), static_cast<std::size_t>(std::max(columns_.count, 1))), fill);
+        lss::views::split_fov::SetWholeWindow(fill == Fill::Scene);
         // The maps every module that runs per column reads: the HUD passes the HUD's (a seat's column on player 1's
         // picture listed as a mirror's: column_source::HudMap), the listeners the list's (a seat's own local player).
         lss::hud::overlay_pass::SetMap(columns_, lss::views::column_source::HudMap(columns_, shown));

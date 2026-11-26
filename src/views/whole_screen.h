@@ -82,4 +82,7 @@ Reason Current() noexcept;
 /// A menu's page takes the screen this tick (whole_screen_rules.h IsMenu: the title's menu not counted).
 bool MenuShown() noexcept;
 
+/// A real-time scene takes the screen this tick (whole_screen_rules.h IsScene: the title not counted).
+bool SceneShown() noexcept;
+
 }  // namespace lss::views::whole_screen

@@ -40,6 +40,7 @@ constexpr std::uint32_t kFrameGraceTicks  = 15;   // ticks without a movie frame
 const void* g_camera  = nullptr;  // the main camera cleared (or found clear) while the views filled
 bool        g_cleared = false;    // the mod cleared that camera's constraint (and it is to be set back)
 bool        g_warned  = false;    // a failed setter call is retried each tick and logged once
+Fill        g_fill    = Fill::None;  // why player 1's camera filled its view at the last tick (an Info line per change)
 
 /// A main camera held to 16:9 for a movie: its component, and for player 1's whether the rule above had
 /// cleared it (the record handed back at the moment's end).
@@ -152,11 +153,12 @@ std::optional<bool> MoviePlays() noexcept
     return frame[g_resultParam] != 0;
 }
 
-/// Player 1's main camera: filled while two or more views fill the window, held to 16:9 again at one view.
-/// `held`: the movie's hold owns this camera now (it is left to that rule until the movie ends).
-void TickPlayerOne(UObject* manager, const MainCamera& camera, bool fill, bool held) noexcept
+/// Player 1's main camera: filled while two or more views fill the window or a real-time scene shows in one window,
+/// held to 16:9 again at any other one view. `held`: the movie's hold owns this camera now (it is left to that rule
+/// until the movie ends).
+void TickPlayerOne(UObject* manager, const MainCamera& camera, Fill fill, bool held) noexcept
 {
-    if (fill)
+    if (fill != Fill::None)
     {
         if (camera.component == g_camera || held)
         {
@@ -174,8 +176,8 @@ void TickPlayerOne(UObject* manager, const MainCamera& camera, bool fill, bool h
         g_camera  = camera.component;
         if (g_cleared)
         {
-            Note(g_warned, true, L"main camera: player 1's fills its view (the game's SetConstraintAspectRatio(false)); two or "
-                                 L"more views fill the window");
+            Note(g_warned, true, L"main camera: player 1's fills its view (the game's SetConstraintAspectRatio(false)); {}",
+                 fill == Fill::Scene ? L"a real-time scene shows at the window's width" : L"two or more views fill the window");
         }
         return;
     }
@@ -309,14 +311,17 @@ std::wstring Reading()
         }
     }
     return std::format(L"movie bars {}; a movie entry plays: {}{}; its frames {} (drawn {}, last at intensity "
-                       L"{:.2f}); held {}: {}; player 1's camera {}",
+                       L"{:.2f}); held {}: {}; player 1's camera {}; it fills its view {}",
                        g_movieBars ? L"on" : L"off", g_moviePlays ? L"yes" : L"no",
                        g_wrongShape ? L" (the game's test is not the expected function)" : L"",
                        g_pictureGone ? L"stopped" : g_framesSeen ? L"drawn" : L"not seen", g_framesDrawn,
                        render::movie_frame::LastIntensity(),
                        g_holding != nullptr ? std::format(L"while {}", g_holding) : std::wstring(L"for nothing"),
                        held.empty() ? std::wstring(L"none") : held,
-                       g_cleared ? L"cleared by the mod (set back at one view)" : L"not cleared by the mod");
+                       g_cleared ? L"cleared by the mod (set back at one view)" : L"not cleared by the mod",
+                       g_fill == Fill::Scene   ? L"for a real-time scene in one window"
+                       : g_fill == Fill::Views ? L"for two or more views"
+                                               : L"for nothing (one view)");
 }
 
 /// A switch of this module on the console.
@@ -360,11 +365,12 @@ bool Install(const platform::GameImage&) noexcept
                        .help = L"the main cameras' shape: whether a movie plays, what the views are held for and by which "
                                L"cameras, player 1's",
                        .get  = [] { return control::Value{Reading()}; }});
-    platform::Log(L"camera shape: ready (player 1's camera held to 16:9 at one view; every view's while a movie plays)");
+    platform::Log(L"camera shape: ready (player 1's camera held to 16:9 at one view, a real-time scene in one window excepted; "
+                  L"every view's while a movie plays)");
     return true;
 }
 
-void Tick(std::span<void* const> managers, bool fill) noexcept
+void Tick(std::span<void* const> managers, Fill fill) noexcept
 {
     if (managers.empty())
     {
@@ -414,13 +420,25 @@ void Tick(std::span<void* const> managers, bool fill) noexcept
         g_holding    = holding;
         g_holdWarned = false;
     }
+    // A real-time scene in one window keeps player 1's camera filled: the split's fill carries on into it with no change
+    // of the camera, so the reason is logged on its own.
+    if (fill != g_fill)
+    {
+        if (fill == Fill::Scene || g_fill == Fill::Scene)
+        {
+            platform::Log(L"camera shape: {}", fill == Fill::Scene ? L"a real-time scene in one window: player 1's view keeps the "
+                                                                     L"window's width"
+                                                                   : L"the real-time scene in one window ended");
+        }
+        g_fill = fill;
+    }
     if (holding != nullptr)
     {
         HoldForMoment(managers, holding);
     }
     else
     {
-        GiveBack(managers, fill);
+        GiveBack(managers, fill != Fill::None);
     }
     MainCamera camera;
     if (managers[0] == nullptr || !ReadMainCamera(managers[0], camera))
@@ -429,6 +447,11 @@ void Tick(std::span<void* const> managers, bool fill) noexcept
     }
     // While a hold is on, player 1's camera is the hold's: a new one (a world change) is held on its next tick, not cleared.
     TickPlayerOne(static_cast<UObject*>(managers[0]), camera, fill, g_holding != nullptr || HoldOf(camera.component) != nullptr);
+}
+
+Fill CurrentFill() noexcept
+{
+    return g_fill;
 }
 
 }  // namespace lss::views::main_camera_shape

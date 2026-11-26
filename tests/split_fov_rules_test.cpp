@@ -62,6 +62,14 @@ void WhoTakesIt()
     EXPECT(!Applies(OnItsMonitor({2560, 1440, 5120, 1440}), kSolo));
     EXPECT(!Applies({0, 540, 1920, 1080}, kSolo));      // unread sizes
     EXPECT(!Applies({1920, 540, 1920, 1080}, 0.0f));
+    // With the views in the window's own pixels, a single view filling a wider window is that window's picture, as a
+    // wider column is; a 16:9 window's stays with the engine, and the halves are judged as before.
+    EXPECT(Applies({3440, 1440, 3440, 1440}, kSolo, true));
+    EXPECT(Applies({2560, 1080, 2560, 1080}, kSolo, true));
+    EXPECT(!Applies({1920, 1080, 1920, 1080}, kSolo, true));
+    EXPECT(!Applies({1920, 1200, 1920, 1200}, kSolo, true));  // 16:10: narrower than the camera's image
+    EXPECT(Applies({3440, 720, 3440, 1440}, kSolo, true));
+    EXPECT(Applies({1720, 720, 3440, 1440}, kSolo, true) == Applies({1720, 720, 3440, 1440}, kSolo));
 }
 
 /// The rule's values, measured against the single-player picture.
@@ -86,6 +94,9 @@ void Values()
     EXPECT(Near(TanHalf(SplitFov(fov, kSolo, {3440, 1440, 8560, 1440}, kDefaultWeight)), columnTan, 0.001f));
     EXPECT(Near(TanHalf(SplitFov(fov, kSolo, {3440, 1440, 8560, 1440}, 1.0f)), columnTan, 0.001f));
     EXPECT(SplitFov(fov, kSolo, {2560, 1440, 8560, 1440}, kDefaultWeight) == fov);
+    // A whole 21:9 window in its own pixels keeps the camera's vertical FOV as the column does; without the flag the engine's.
+    EXPECT(Near(TanHalf(SplitFov(fov, kSolo, {3440, 1440, 3440, 1440}, kDefaultWeight, true)), columnTan, 0.001f));
+    EXPECT(SplitFov(fov, kSolo, {3440, 1440, 3440, 1440}, kDefaultWeight) == fov);
     // Views the rule leaves alone, and unusable inputs, come back unchanged.
     EXPECT(SplitFov(fov, kSolo, {960, 540, 1920, 1080}, kDefaultWeight) == fov);
     EXPECT(SplitFov(fov, kSolo, {1920, 540, 1920, 1080}, 1.5f) == fov);

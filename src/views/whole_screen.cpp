@@ -239,4 +239,9 @@ bool MenuShown() noexcept
     return IsMenu(g_reason, g_signals.title);
 }
 
+bool SceneShown() noexcept
+{
+    return IsScene(g_reason, g_signals.title);
+}
+
 }  // namespace lss::views::whole_screen

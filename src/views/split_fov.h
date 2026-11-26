@@ -14,7 +14,8 @@
 //     config's value; 4.18 has no scene override of it: RE-layout-fov.md). The mod never writes it; any other value
 //     leaves the view as the engine made it, logged once;
 //   - a rule applies to the view's shape: wider than the camera's image and shorter than the single-player picture, or
-//     narrower than the camera's image at the single-player picture's full height.
+//     narrower than the camera's image at the single-player picture's full height; or wider at full height as a column
+//     of a wider window, or as the single view filling it while told so (SetWholeWindow).
 // The view's shape is read on each call from the same values GetProjectionData uses (the player's Size fractions times
 // the viewport's pixels), so a window drag or a layout change is followed in the same frame. Every camera's FOV (the
 // follow camera's rows, battle, scenes, notify overrides) passes through, so all are reshaped alike. The rule measures
@@ -41,6 +42,12 @@ bool Install(const platform::GameImage& image) noexcept;
 
 /// Puts the engine's function back (unload; any thread: one aligned pointer).
 void Remove() noexcept;
+
+/// Every tick: whether a single view filling a wider window is that window's whole picture and keeps the camera's vertical
+/// FOV (split_fov_rules.h Applies wholeWindow). True only while its camera is meant to fill the window with the views
+/// in the window's own pixels; otherwise a full-width view keeps the engine's FOV, whatever a camera not yet held again
+/// asks for in a frame between two layouts. Game thread.
+void SetWholeWindow(bool wholeWindow) noexcept;
 
 /// The factor on the camera's sideways offset in this local player's view at the vertical split's weight
 /// (split_fov_rules::ShoulderFactor); 1 when its shape cannot be read or the views keep the engine's FOV. Game thread.

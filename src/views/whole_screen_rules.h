@@ -222,6 +222,30 @@ constexpr bool IsMenu(Reason reason, bool title) noexcept
     }
 }
 
+/// A real-time scene's screen: a cutscene (its skip and skippable stretch with it), a scripted talk or event on the event
+/// camera, a story rail camera's gathering, a summon's introduction, a scene-like battle shot. Its picture is the world
+/// through the camera, with no page laid out for 16:9 over it, so one window shows it at the window's width, as a
+/// monitor row's wider column does (views/main_camera_shape.h). Menus, minigames, a bike chase, black and loading
+/// screens are not; nor is the title (`title`).
+constexpr bool IsScene(Reason reason, bool title) noexcept
+{
+    if (title)
+    {
+        return false;
+    }
+    switch (reason)
+    {
+        case Reason::SummonCall:
+        case Reason::SceneShot:
+        case Reason::Cutscene:
+        case Reason::EventCamera:
+        case Reason::RailScene:
+        case Reason::SkippableScene:
+        case Reason::CutsceneSkip: return true;
+        default: return false;
+    }
+}
+
 /// How many ticks a minigame moment outlives on/off 36: a minigame segment runs as chained acts (the Reactor 5 lock
 /// segment's phases, seen live), and 36 is off for the one tick between an act's release (its step 10) and the
 /// next act's start (its step 2; research/RE-minigame-signal.md), which would flash the split for a frame. The

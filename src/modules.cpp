@@ -829,7 +829,12 @@ void TickHud(const Frame& frame) noexcept
                                              : std::wstring(L"the mirrors' columns sample player 1's HUD image"));
     }
     hud::ui_targets::SetPlayerColumns(columns.count);  // a mirror's column beyond them samples player 1's HUD image
-    hud::overlay_layout::Tick(views, shares, read);
+    // A real-time scene at a wider window's width (views/main_camera_shape.h) is laid out for that view's shape, as a
+    // wider column of a monitor row is: the game's own layout would be fitted to the window's width, enlarged and cut. A
+    // camera still held to 16:9 meanwhile (a refused clear, a movie's hold) gives its share a picture aspect above, so
+    // the HUD is laid out in the held picture then.
+    const bool wideScene = frame.shown.Single() && views::main_camera_shape::CurrentFill() == views::main_camera_shape::Fill::Scene;
+    hud::overlay_layout::Tick(views || wideScene, shares, read);
     if (mirror && hud::ui_targets::Enabled())
     {
         hud::ui_targets::SetEnabled(false);

@@ -38,6 +38,7 @@ GetViewPointFn        g_engine = nullptr;
 // atomics keep that true if it ever changes).
 std::atomic<float> g_weight{rules::kDefaultWeight};
 std::atomic<float> g_narrowWeight{rules::kDefaultNarrowWeight};
+std::atomic<bool>  g_wholeWindow{false};  // a single view filling a wider window is that window's picture (SetWholeWindow)
 
 /// What a view's last call decided, for the Info line on each change. Game thread only (the replacement skips the
 /// record off it). One record per local player the engine allows.
@@ -55,6 +56,15 @@ struct Seen
 };
 std::array<Seen, 4> g_seen;
 std::uint64_t       g_notes = 0;  // counts the notes, for the records' last-seen order
+
+/// Every view's next call logs its FOV again (the rule's inputs changed). Game thread.
+void ForgetShapes() noexcept
+{
+    for (Seen& seen : g_seen)
+    {
+        seen.applies = false;
+    }
+}
 
 /// The view's record, or (with `create`) a new one in an empty or the least recently seen record; null otherwise.
 Seen* RecordOf(const void* player, bool create) noexcept
@@ -196,7 +206,8 @@ void GetViewPoint(void* localPlayer, std::byte* viewInfo, std::int32_t pass)
     {
         return;
     }
-    const bool wide    = rules::Applies(shape, aspect);
+    const bool whole   = g_wholeWindow.load(std::memory_order_relaxed);
+    const bool wide    = rules::Applies(shape, aspect, whole);
     const bool narrow  = rules::AppliesNarrow(shape, aspect);
     const bool applies = wide || narrow;
     if (applies && axis != facts::kAxisRuleMaintainXFov)
@@ -204,7 +215,7 @@ void GetViewPoint(void* localPlayer, std::byte* viewInfo, std::int32_t pass)
         NoteAxis(localPlayer, axis);
         return;
     }
-    const float split = wide     ? rules::SplitFov(fov, aspect, shape, g_weight.load(std::memory_order_relaxed))
+    const float split = wide     ? rules::SplitFov(fov, aspect, shape, g_weight.load(std::memory_order_relaxed), whole)
                         : narrow ? rules::NarrowFov(fov, aspect, shape, g_narrowWeight.load(std::memory_order_relaxed))
                                  : fov;
     NoteShape(localPlayer, shape, applies, aspect, fov, split);
@@ -243,10 +254,7 @@ bool Install(const platform::GameImage& image) noexcept
         [](const std::wstring& word) {
             g_weight.store(rules::WeightOf(word), std::memory_order_relaxed);
             platform::Log(L"split FOV: horizontal split weight {}", word);
-            for (Seen& seen : g_seen)
-            {
-                seen.applies = false;  // the next call logs the new FOV
-            }
+            ForgetShapes();
             return control::Outcome{};
         },
         [] { return std::format(L"{:.2f}", g_weight.load(std::memory_order_relaxed)); });
@@ -257,10 +265,7 @@ bool Install(const platform::GameImage& image) noexcept
         [](const std::wstring& word) {
             g_narrowWeight.store(rules::WeightOf(word, rules::kDefaultNarrowWeight), std::memory_order_relaxed);
             platform::Log(L"split FOV: vertical split weight {}", word);
-            for (Seen& seen : g_seen)
-            {
-                seen.applies = false;  // the next call logs the new FOV
-            }
+            ForgetShapes();
             return control::Outcome{};
         },
         [] { return std::format(L"{:.2f}", g_narrowWeight.load(std::memory_order_relaxed)); });
@@ -282,6 +287,17 @@ bool Install(const platform::GameImage& image) noexcept
                        }});
     platform::Log(L"split FOV: ready (a view wider than the game's image shows more height, a full-height narrower one less width)");
     return true;
+}
+
+void SetWholeWindow(bool wholeWindow) noexcept
+{
+    if (g_wholeWindow.exchange(wholeWindow, std::memory_order_relaxed) == wholeWindow)
+    {
+        return;
+    }
+    ForgetShapes();
+    platform::LogDebug(L"split FOV: a single view filling a wider window {}",
+                       wholeWindow ? L"keeps the camera's vertical FOV" : L"keeps the engine's FOV again");
 }
 
 float ShoulderFactor(const void* localPlayer) noexcept

@@ -87,8 +87,10 @@ inline float HeightRatio(const Shape& shape, float cameraAspect) noexcept
 /// picture or a full-height column of a wider window. The column is a span's monitor wider than 16:9 (the 3440 between
 /// two 2560s): at its full height the rule keeps the camera's vertical FOV, so it shows more to the sides at
 /// the 16:9 monitors' scale instead of the same width zoomed in, each view fitting the width of its
-/// monitor. A single view filling the window is left to the engine.
-inline bool Applies(const Shape& shape, float cameraAspect) noexcept
+/// monitor. A single view filling the window is left to the engine, unless `wholeWindow`: the views are drawn in the
+/// window's own pixels (the letterbox patch on), so a single view filling a wider window is that window's whole
+/// picture, and it keeps the camera's vertical FOV as the column does (a real-time scene at a wider window's width).
+inline bool Applies(const Shape& shape, float cameraAspect, bool wholeWindow = false) noexcept
 {
     if (!(shape.viewWidth > 0.0f) || !(shape.viewHeight > 0.0f) || !(cameraAspect > 0.0f))
     {
@@ -97,17 +99,17 @@ inline bool Applies(const Shape& shape, float cameraAspect) noexcept
     const float ratio   = HeightRatio(shape, cameraAspect);
     const bool  wider   = shape.viewWidth / shape.viewHeight > cameraAspect * (1.0f + kAspectSlack);
     const bool  shorter = ratio > 0.0f && ratio < 1.0f - kAspectSlack;
-    const bool  column  = ratio >= 1.0f - kAspectSlack && shape.viewWidth < shape.windowWidth;
+    const bool  column  = ratio >= 1.0f - kAspectSlack && (shape.viewWidth < shape.windowWidth || wholeWindow);
     return wider && (shorter || column);
 }
 
 /// The view's horizontal FOV (degrees) from the camera's (`fovDegrees`, horizontal at `cameraAspect`); `fovDegrees`
-/// unchanged where the rule does not apply or an input is unusable.
-inline float SplitFov(float fovDegrees, float cameraAspect, const Shape& shape, float weight) noexcept
+/// unchanged where the rule does not apply (`wholeWindow` as Applies takes it) or an input is unusable.
+inline float SplitFov(float fovDegrees, float cameraAspect, const Shape& shape, float weight, bool wholeWindow = false) noexcept
 {
     constexpr float kHalfRadians = 3.14159265358979f / 360.0f;  // degrees to half-angle radians
     if (!std::isfinite(fovDegrees) || fovDegrees <= 1.0f || fovDegrees >= 179.0f || !std::isfinite(weight) || weight < 0.0f ||
-        weight > 1.0f || !Applies(shape, cameraAspect))
+        weight > 1.0f || !Applies(shape, cameraAspect, wholeWindow))
     {
         return fovDegrees;
     }

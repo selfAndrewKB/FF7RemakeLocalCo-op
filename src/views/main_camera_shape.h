@@ -1,7 +1,8 @@
 #pragma once
 
-// Each view's main camera holds its picture to 16:9 where single player would: player 1's whenever the screen shows one
-// view, and every view's while a pre-rendered movie plays.
+// Each view's main camera holds its picture to 16:9 where single player would: player 1's when the screen shows one view
+// (a real-time scene in one window with further players in excepted, below), and every view's while a pre-rendered
+// movie plays.
 //
 // The End camera actor constrains its picture to 16:9 (bConstrainAspectRatio set at construction), so a split view
 // would show bars inside its part of the window; while two or more views fill the window the camera's constraint is
@@ -10,6 +11,12 @@
 // cleared, a single view in a window of another shape than the resolution option is drawn with the window's shape and
 // then fitted into the option's: on a 21:9 window the picture is stretched taller (by the window's aspect over 16:9),
 // and with the letterbox patch on it fills the 21:9 view at the camera's 16:9 width, cut at the top and the bottom.
+//
+// A real-time scene is the exception (views/whole_screen_rules.h IsScene): in one window with further players in, the
+// letterbox patch is on, and a scene the game collapses to the single view keeps player 1's camera filled, so the
+// scene shows at the window's width as a monitor row's wider column shows it, the view keeping the camera's vertical
+// FOV (views/split_fov.h, the views in the window's own pixels). Menus and movies are still held to 16:9 (a movie by
+// the hold below, which takes the camera whatever this rule wants).
 //
 // Only player 1's camera outlives a split: a further player's and a mirror's are spawned at the join and destroyed at
 // the leave (players/local_player_list), and theirs are not drawn while the screen is one view. The camera's own value
@@ -28,6 +35,7 @@
 // Logged at Info on each change. Switch `movie-bars on|off` (on), reading `camera-shape.state`. Game thread,
 // outside the frame's drawing.
 
+#include <cstdint>
 #include <span>
 
 namespace lss::platform {
@@ -50,9 +58,21 @@ bool ReadMainCamera(const void* manager, MainCamera& out) noexcept;
 /// Registers the switch and the reading. Always true (the movie test is looked up on its first use).
 bool Install(const platform::GameImage& image) noexcept;
 
+/// Why player 1's camera fills its view this frame, if it does.
+enum class Fill : std::uint8_t
+{
+    None,   // one view: held to 16:9
+    Views,  // two or more views fill the window
+    Scene,  // a real-time scene in one window while further players are in: the window's width
+};
+
 /// Every tick, after the frame's views are decided: `managers` each view's camera manager in the engine list's order
-/// (player 1's first; null entries are skipped; an empty span does nothing), `fill` = two or more views fill the
-/// window this frame.
-void Tick(std::span<void* const> managers, bool fill) noexcept;
+/// (player 1's first; null entries are skipped; an empty span does nothing), `fill` why player 1's camera fills its
+/// view this frame.
+void Tick(std::span<void* const> managers, Fill fill) noexcept;
+
+/// Why player 1's camera fills its view, as the last Tick was told (the HUD lays a real-time scene's single view out for
+/// the window's shape: hud/overlay_layout.h). Game thread.
+Fill CurrentFill() noexcept;
 
 }  // namespace lss::views::main_camera_shape

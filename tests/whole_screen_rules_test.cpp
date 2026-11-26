@@ -328,6 +328,25 @@ void Menus()
     }
 }
 
+/// The real-time scenes are scenes, never on the title; the menus, the minigames, a bike chase, the black and loading
+/// screens are not.
+void Scenes()
+{
+    for (Reason scene : {Reason::SummonCall, Reason::SceneShot, Reason::Cutscene, Reason::EventCamera, Reason::RailScene,
+                         Reason::SkippableScene, Reason::CutsceneSkip})
+    {
+        EXPECT(IsScene(scene, false));
+        EXPECT(!IsScene(scene, true));
+        EXPECT(!IsMenu(scene, false));
+    }
+    for (Reason other : {Reason::None, Reason::PauseMenu, Reason::CinemaPause, Reason::ChapterPause, Reason::ScriptMenu,
+                         Reason::Shop, Reason::PauseWidget, Reason::ArenaMenu, Reason::Minigame, Reason::Bike, Reason::Black,
+                         Reason::Loading, Reason::Title})
+    {
+        EXPECT(!IsScene(other, false));
+    }
+}
+
 }  // namespace
 
 int main()
@@ -338,5 +357,6 @@ int main()
     ActGap();
     Compare();
     Menus();
+    Scenes();
     return lss::test::Report();
 }
