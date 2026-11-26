@@ -79,4 +79,7 @@ bool Shown() noexcept;
 /// This tick's reason, the hold over an act gap included (Reason::None while nothing takes the whole screen).
 Reason Current() noexcept;
 
+/// A menu's page takes the screen this tick (whole_screen_rules.h IsMenu: the title's menu not counted).
+bool MenuShown() noexcept;
+
 }  // namespace lss::views::whole_screen

@@ -339,10 +339,22 @@ IntRect* LayoutRect(IntRect* out)
     const float   hostW   = ReadFloat(overlay + facts::kOverlayHostSize);
     const float   hostH   = ReadFloat(overlay + facts::kOverlayHostSize + 4);
     const ViewShare& share   = g_shares[column];
-    const float   viewW   = share.sizeX * hostW;
-    const float   viewH   = share.sizeY * hostH;
+    // A camera holding its picture to a shape draws in that part of its view only (the rest barred by the engine).
+    const HeldPicture held  = HeldPictureOf(share.sizeX * hostW, share.sizeY * hostH, share.pictureAspect);
+    const float   viewW   = held.width;
+    const float   viewH   = held.height;
+    const float   viewX   = share.originX * hostW + held.offsetX;
+    const float   viewY   = share.originY * hostH + held.offsetY;
     const IntRect image   = *out;
-    const IntRect band    = VisibleBand(image.Width(), image.Height(), viewW, viewH);
+    // A menu page made for 16:9 takes the band's centred part of that shape on a wider view; the placements' host rect is
+    // then the part of the view that part maps to (the visible band covers the whole view, unstretched).
+    const IntRect visible = VisibleBand(image.Width(), image.Height(), viewW, viewH);
+    const IntRect band    = CentredPart(visible, share.layoutAspect);
+    const float   toView  = visible.Width() > 0 ? viewW / static_cast<float>(visible.Width()) : 0.0f;
+    const float   partX   = viewX + static_cast<float>(band.minX - visible.minX) * toView;
+    const float   partY   = viewY + static_cast<float>(band.minY - visible.minY) * toView;
+    const float   partW   = band == visible ? viewW : static_cast<float>(band.Width()) * toView;
+    const float   partH   = band == visible ? viewH : static_cast<float>(band.Height()) * toView;
     const float   uiScale = g_containScale({static_cast<float>(band.Width()), static_cast<float>(band.Height())});
     const float   host    = MarkerHostScale(band, uiScale, image.Width(), image.Height(), viewW, viewH);
     const auto    place   = PlaceInBand(band, image.Width(), image.Height());
@@ -361,8 +373,7 @@ IntRect* LayoutRect(IntRect* out)
                                     L"layout scale {:.3f}, marker host scale {:.4f}: {}",
                                     image.Width(), image.Height(),
                                     seat >= 0 ? std::format(L"player {}", seat + 1) : std::format(L"column {}", column + 1),
-                                    viewW, viewH, share.originX * hostW,
-                                    share.originY * hostH, band.minX, band.minY, band.maxX, band.maxY, uiScale, host,
+                                    viewW, viewH, viewX, viewY, band.minX, band.minY, band.maxX, band.maxY, uiScale, host,
                                     applied ? L"applied" : g_bandOn ? L"NOT applied (unusable band)" : L"off (hud-band off)");
         platform::Log(L"HUD layout: {}", g_lastText);
     }
@@ -370,13 +381,13 @@ IntRect* LayoutRect(IntRect* out)
     {
         *out          = band;
         g_bandApplies = 1;
-        g_pending = {true, place, share.originX * hostW, share.originY * hostH, viewW, viewH, host,
+        g_pending = {true, place, partX, partY, partW, partH, host,
                      BandClipMap(band, image.Width(), image.Height()), band};
         g_hostSet[column] = {true,
                              {{static_cast<float>(band.minX), static_cast<float>(band.minY)},
-                              {share.originX * hostW, share.originY * hostH},
+                              {partX, partY},
                               {static_cast<float>(band.Width()), static_cast<float>(band.Height())},
-                              {viewW, viewH},
+                              {partW, partH},
                               host}};
     }
     else

@@ -39,6 +39,7 @@
 #include "hud/ui_targets.h"
 #include "platform/guarded.h"
 #include "platform/log.h"
+#include "players/actor_fields.h"
 #include "players/ai_move_guard.h"
 #include "players/event_move_hand.h"
 #include "players/game_state.h"
@@ -84,6 +85,7 @@
 #include "views/column_layout.h"
 #include "views/display_align.h"
 #include "views/letterbox_patch.h"
+#include "views/main_camera_shape.h"
 #include "views/mirror_player.h"
 #include "views/scene_camera.h"
 #include "views/whole_screen.h"
@@ -280,6 +282,8 @@ constexpr std::array kModules{
     Module{.name = L"split scale", .install = &InstallSplitScale, .remove = &views::split_scale::Remove},
     // without it a view wider than the game's image keeps the single-player width and half its height
     Module{.name = L"split FOV", .install = Call<&views::split_fov::Install>, .remove = &views::split_fov::Remove},
+    // readings and the movie switch; the cameras' shape is set from the tick whatever this says
+    Module{.name = L"camera shape", .install = Call<&views::main_camera_shape::Install>},
     Module{.name = L"narrow camera", .install = Call<&views::narrow_camera::Install>, .remove = &views::narrow_camera::Remove},
     // readings only; fine without
     Module{.name = L"scene camera", .install = Call<&views::scene_camera::Install>, .remove = &views::scene_camera::Remove},
@@ -786,9 +790,25 @@ void TickHud(const Frame& frame) noexcept
     const int  viewColumns = std::min(frame.map.count, op::kMaxColumns);
     hud::overlay_layout::ViewShares shares{};
     int                             read = 0;  // the columns whose views were read, from the first
+    const bool                      menuPage = views::whole_screen::MenuShown();
     for (int column = 0; column < viewColumns && ReadView(frame.localPlayer[static_cast<std::size_t>(column)], shares[column]); ++column)
     {
         read = column + 1;
+        // A camera held to its picture's shape (a movie on a wider view) draws in that part of the view only: the engine
+        // bars it inside the view's own rectangle while the letterbox patch keeps those rectangles the engine's.
+        views::main_camera_shape::MainCamera camera;
+        if (views::letterbox_patch::Applied() &&
+            views::main_camera_shape::ReadMainCamera(players::actor_fields::CameraManager(frame.controller[static_cast<std::size_t>(column)]),
+                                                     camera) &&
+            camera.constrained)
+        {
+            shares[column].pictureAspect = camera.aspect;
+        }
+        // A menu's page is laid out in the centred 16:9 part of a wider view (views/whole_screen_rules.h IsMenu).
+        if (menuPage)
+        {
+            shares[column].layoutAspect = views::whole_screen::kMenuPageAspect;
+        }
     }
     // A split, or the mirror beside player 1; not on the frame the single view's switch is written (the engine's sizes
     // change at the redraw, after this tick: the switch set means it shows, the fallback above decides otherwise).

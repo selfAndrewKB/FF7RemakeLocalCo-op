@@ -14,6 +14,8 @@
 // order in the Render). Nothing else changes: the lifetime is single player's, one release per frame, after the
 // last composite. Render thread. Switch `movie-frame on|off` (on), reading `movie-frame.state`.
 
+#include <cstdint>
+
 namespace lss::platform {
 class GameImage;
 }
@@ -26,10 +28,18 @@ bool Install(const platform::GameImage& image) noexcept;
 /// Puts the call back (unload, with the split off).
 void Remove() noexcept;
 
-/// Render thread, from the post-process wrapper: the view about to be post-processed is the family's last (or the
-/// order is unknown, which releases as the game does), and its end.
-void BeginView(bool last) noexcept;
+/// Render thread, from the post-process wrapper: the view about to be post-processed (`view`, its FViewInfo) is the
+/// family's last (or the order is unknown, which releases as the game does), and its end. The last view counts the
+/// frame as one with a movie drawn when the source is set and the view draws it at an intensity above 0.
+void BeginView(bool last, const void* view) noexcept;
 void EndView() noexcept;
+
+/// The frames a movie was drawn in so far (any thread): a movie on screen advances it every frame, and it stops when the
+/// movie's picture leaves the screen, while the game's cutscene entry for the movie can play on.
+std::uint32_t FramesDrawn() noexcept;
+
+/// The intensity the last counted frame drew the movie at (any thread; 0 before the first).
+float LastIntensity() noexcept;
 
 void SetEnabled(bool on) noexcept;
 bool Enabled() noexcept;

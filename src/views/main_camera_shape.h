@@ -1,6 +1,7 @@
 #pragma once
 
-// Player 1's main camera holds its picture to 16:9 whenever the screen shows one view, as in single player.
+// Each view's main camera holds its picture to 16:9 where single player would: player 1's whenever the screen shows one
+// view, and every view's while a pre-rendered movie plays.
 //
 // The End camera actor constrains its picture to 16:9 (bConstrainAspectRatio set at construction), so a split view
 // would show bars inside its part of the window; while two or more views fill the window the camera's constraint is
@@ -13,8 +14,25 @@
 // Only player 1's camera outlives a split: a further player's and a mirror's are spawned at the join and destroyed at
 // the leave (players/local_player_list), and theirs are not drawn while the screen is one view. The camera's own value
 // is respected: it is cleared only where it was set, once per camera (a new main camera, from a world change, is
-// cleared on the tick it appears), and set back only where the mod cleared it and it is still clear. Logged at Info
-// on each change. Game thread, outside the frame's drawing.
+// cleared on the tick it appears), and set back only where the mod cleared it and it is still clear.
+//
+// A pre-rendered movie is one 16:9 frame that each view's last pass fits to the view by a centred cover fit
+// (research/RE-movie-view.md), so a view of another shape (a monitor row's 21:9 column) loses the movie's top and
+// bottom. While the game's own test says a movie plays (the reflected UEndCutAPI::IsPlaying_TypeSpecify, MV alone) and
+// its frames are drawn (render/movie_frame.h: the entry outlives the picture when the real-time scene takes over),
+// every view's main camera is held to 16:9 with the same setter: with the letterbox patch on, the engine then
+// bars the picture inside that view's own part of the window, as single player shows it on that monitor; a 16:9 view is
+// unchanged. Afterwards each camera held for it and still held is given back: a further player's and a mirror's
+// filled, player 1's as the rule above wants it then.
+//
+// Logged at Info on each change. Switch `movie-bars on|off` (on), reading `camera-shape.state`. Game thread,
+// outside the frame's drawing.
+
+#include <span>
+
+namespace lss::platform {
+class GameImage;
+}
 
 namespace lss::views::main_camera_shape {
 
@@ -29,8 +47,12 @@ struct MainCamera
 /// Reads `manager`'s main camera (null-safe, guarded reads); false if a read fails.
 bool ReadMainCamera(const void* manager, MainCamera& out) noexcept;
 
-/// Every tick, after the frame's views are decided: `fill` = two or more views fill the window this frame.
-/// `managerOne` is player 1's camera manager (null: nothing is done).
-void Tick(void* managerOne, bool fill) noexcept;
+/// Registers the switch and the reading. Always true (the movie test is looked up on its first use).
+bool Install(const platform::GameImage& image) noexcept;
+
+/// Every tick, after the frame's views are decided: `managers` each view's camera manager in the engine list's order
+/// (player 1's first; null entries are skipped; an empty span does nothing), `fill` = two or more views fill the
+/// window this frame.
+void Tick(std::span<void* const> managers, bool fill) noexcept;
 
 }  // namespace lss::views::main_camera_shape

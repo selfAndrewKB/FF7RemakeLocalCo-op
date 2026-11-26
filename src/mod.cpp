@@ -56,6 +56,7 @@
 #include "views/window_span.h"
 #include "world/shop_act.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <format>
@@ -72,7 +73,7 @@
 
 namespace {
 
-constexpr const wchar_t* kVersion = L"1.2.8-camera-shape";  // the one version string (the log, UE4SS and the setup app)
+constexpr const wchar_t* kVersion = L"1.2.9-movie-bars-menu-frame";  // the one version string (the log, UE4SS and the setup app)
 
 using lss::platform::Log;
 namespace Hook = RC::Unreal::Hook;
@@ -380,9 +381,15 @@ private:
         // switch) the screen stays single; the policy's log says so, and the HUD follows the engine's view sizes.
         FollowShown(shown);
         // Player 1's camera fills its view while two or more views fill the window, and is held to 16:9 again once the
-        // screen is one view (views/main_camera_shape.h). The letterbox patch's own want is part of it: the patch is lifted
-        // on the leave's tick, while the engine's list can still hold the leaving player for a tick or two.
-        lss::views::main_camera_shape::Tick(CameraManagerOf(0),
+        // screen is one view; every view's is held to 16:9 while a movie plays (views/main_camera_shape.h). "Two or more
+        // views" is the letterbox patch's own want as well as the list's count: the patch is lifted on the leave's tick,
+        // while the engine's list can still hold the leaving player for a tick or two.
+        std::array<void*, lss::views::columns::kMaxColumns> managers{};
+        for (int place = 0; place < columns_.count && place < lss::views::columns::kMaxColumns; ++place)
+        {
+            managers[static_cast<std::size_t>(place)] = CameraManagerOf(place);
+        }
+        lss::views::main_camera_shape::Tick(std::span<void* const>(managers.data(), static_cast<std::size_t>(std::max(columns_.count, 1))),
                                             columns.viewsWanted && columns_.count >= 2 && !singleView_.Single());
         // The maps every module that runs per column reads: the HUD passes the HUD's (a seat's column on player 1's
         // picture listed as a mirror's: column_source::HudMap), the listeners the list's (a seat's own local player).

@@ -908,6 +908,9 @@ inline constexpr std::array<std::uint8_t, 16> kCompositeReleaseEntry{
 inline constexpr platform::FunctionFact kCompositeRelease{L"SceneRenderTargets__ReleaseCompositeHDR_120", 0x1425186B0,
                                                           kCompositeReleaseEntry};
 inline constexpr std::uint32_t  kSceneTargetsCompositeHdr = 0x120;       // TRefCountPtr<FRHITexture>: the movie frame
+/// FViewInfo: the composite intensity the view's final pass draws the movie frame at (float; the pass's HDR-composite
+/// permutation is chosen when it is above 0, and the pixel shader's CompositeHDRIntensity parameter takes it).
+inline constexpr std::uint32_t  kViewCompositeHdrIntensity = 0x10B4;
 
 // The further players' HUD images (RE-hud-overlay-pass.md §2, §3, §4; RE-hud-two-images.md §2.3, §3).
 inline constexpr std::array<std::uint8_t, 16> kOverlayRenderEntry{
@@ -3003,6 +3006,10 @@ inline constexpr std::array<std::uint8_t, 16> kCutsceneIsPlayingEntry{
     0x40, 0x55, 0x53, 0x48, 0x8D, 0x6C, 0x24, 0xB1, 0x48, 0x81, 0xEC, 0x98, 0x00, 0x00, 0x00, 0x48};
 inline constexpr platform::FunctionFact kCutsceneIsPlaying{L"EndCutsceneMgr_IsPlaying_ByNameOrAny", 0x140A99610,
                                                            kCutsceneIsPlayingEntry};
+/// The game's own test by kind (the reflected UEndCutAPI::IsPlaying_TypeSpecify(EV, LV, MV, fv), one byte each, and a
+/// bool result; called on the class's default object): MV alone asks whether a pre-rendered movie plays.
+inline constexpr const wchar_t* kEndCutApiClassPath        = L"/Script/EndGame.EndCutAPI";
+inline constexpr const wchar_t* kCutsceneIsPlayingTypePath = L"/Script/EndGame.EndCutAPI:IsPlaying_TypeSpecify";
 /// The state manager (ROOT+0x138) holds the field control lock mask (the game's own IsEnableFieldControler reads it
 /// with the counter beside it; that counter is never raised in this build, only zeroed and counted down:
 /// research/RE-script-release.md §10) and the on/off table (one dword counter per id: 12 ShowSkipPauseMenu = a skippable scene,

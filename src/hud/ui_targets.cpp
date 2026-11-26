@@ -230,7 +230,8 @@ void PostProcess(void* postProcessing, void* commandList, void* view, void* velo
     // does.
     const render::family_now::Family family = render::family_now::For(view);
     render::movie_frame::BeginView(family.index >= 0 ? family.index == family.count - 1
-                                                     : column < 0 || view == g_render.views[g_render.count - 1]);
+                                                     : column < 0 || view == g_render.views[g_render.count - 1],
+                                   view);
     reinterpret_cast<PostProcessFn>(g_postCall.Original())(postProcessing, commandList, view, velocity);
     render::movie_frame::EndView();
     if (column >= 0 && ++g_render.composited >= g_render.count)

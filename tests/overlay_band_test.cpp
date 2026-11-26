@@ -312,8 +312,42 @@ void TestCornerPivot()
 }
 }  // namespace
 
+/// A camera held to 16:9 in a 3440x1440 column shows 2560x1440 centred (bars of 440 at the sides); in a 2560x720
+/// half, 1280x720 centred; a 16:9 view, or no aspect, is the whole view.
+void TestHeldPicture()
+{
+    using lss::hud::HeldPicture;
+    using lss::hud::HeldPictureOf;
+    constexpr float k169 = 16.0f / 9.0f;
+    EXPECT((HeldPictureOf(3440.0f, 1440.0f, k169) == HeldPicture{2560.0f, 1440.0f, 440.0f, 0.0f}));
+    EXPECT((HeldPictureOf(2560.0f, 720.0f, k169) == HeldPicture{1280.0f, 720.0f, 640.0f, 0.0f}));
+    EXPECT((HeldPictureOf(1280.0f, 1440.0f, k169) == HeldPicture{1280.0f, 720.0f, 0.0f, 360.0f}));
+    EXPECT((HeldPictureOf(2560.0f, 1440.0f, k169) == HeldPicture{2560.0f, 1440.0f, 0.0f, 0.0f}));
+    EXPECT((HeldPictureOf(3440.0f, 1440.0f, 0.0f) == HeldPicture{3440.0f, 1440.0f, 0.0f, 0.0f}));
+    EXPECT((HeldPictureOf(0.0f, 1440.0f, k169) == HeldPicture{0.0f, 1440.0f, 0.0f, 0.0f}));
+    // Fractional results: 1281 / (16/9) = 720.56 rounds to 721 high, (1440 - 721) / 2 = 359.5 floors to 359; 3441x1440
+    // takes 2560 wide, (3441 - 2560) / 2 = 440.5 floors to 440.
+    EXPECT((HeldPictureOf(1281.0f, 1440.0f, k169) == HeldPicture{1281.0f, 721.0f, 0.0f, 359.0f}));
+    EXPECT((HeldPictureOf(3441.0f, 1440.0f, k169) == HeldPicture{2560.0f, 1440.0f, 440.0f, 0.0f}));
+}
+
+/// The centred 16:9 part of a 3440x1440 view's band on a 3840x2160 image: the band (0,276)-(3840,1883) is 1607 high, so
+/// 2857 wide, centred at 491; a 16:9 band and a narrower one are kept; no aspect keeps the band.
+void TestCentredPart()
+{
+    using lss::hud::CentredPart;
+    constexpr float k169 = 16.0f / 9.0f;
+    EXPECT((CentredPart(IntRect{0, 276, 3840, 1883}, k169) == IntRect{491, 276, 3348, 1883}));
+    EXPECT((CentredPart(IntRect{0, 0, 3840, 2160}, k169) == IntRect{0, 0, 3840, 2160}));
+    EXPECT((CentredPart(IntRect{1920, 0, 3840, 2160}, k169) == IntRect{1920, 0, 3840, 2160}));
+    EXPECT((CentredPart(IntRect{0, 276, 3840, 1883}, 0.0f) == IntRect{0, 276, 3840, 1883}));
+    EXPECT((CentredPart(IntRect{}, k169) == IntRect{}));
+}
+
 int main()
 {
+    TestCentredPart();
+    TestHeldPicture();
     TestBands();
     TestHostScales();
     TestMarkerFactorIsOne();

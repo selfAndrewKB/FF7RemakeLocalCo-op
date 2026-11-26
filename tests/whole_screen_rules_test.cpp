@@ -310,6 +310,24 @@ void Compare()
     }
 }
 
+/// The menus' screens are menus; the title (a 3D scene), the scenes, the minigames, the black screens and the loading
+/// screen are not.
+void Menus()
+{
+    for (Reason menu : {Reason::PauseMenu, Reason::CinemaPause, Reason::ChapterPause, Reason::ScriptMenu, Reason::Shop,
+                        Reason::PauseWidget, Reason::ArenaMenu})
+    {
+        EXPECT(IsMenu(menu, false));
+        EXPECT(!IsMenu(menu, true));  // the title's menu is a pause-family widget
+    }
+    for (Reason other : {Reason::None, Reason::Minigame, Reason::Bike, Reason::SummonCall, Reason::SceneShot, Reason::Cutscene,
+                         Reason::EventCamera, Reason::RailScene, Reason::SkippableScene, Reason::CutsceneSkip, Reason::Black,
+                         Reason::Loading, Reason::Title})
+    {
+        EXPECT(!IsMenu(other, false));
+    }
+}
+
 }  // namespace
 
 int main()
@@ -319,5 +337,6 @@ int main()
     Order();
     ActGap();
     Compare();
+    Menus();
     return lss::test::Report();
 }

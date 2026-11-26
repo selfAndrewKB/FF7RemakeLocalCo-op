@@ -234,4 +234,9 @@ Reason Current() noexcept
     return g_reason;
 }
 
+bool MenuShown() noexcept
+{
+    return IsMenu(g_reason, g_signals.title);
+}
+
 }  // namespace lss::views::whole_screen

@@ -24,6 +24,8 @@ platform::CallRedirect g_call;
 std::uintptr_t         g_member    = 0;  // &FSceneRenderTargets+0x120, for the reading
 bool                   g_installed = false;
 std::atomic<bool>      g_enabled{true};
+std::atomic<std::uint32_t> g_drawn{0};       // frames a movie was drawn in (render thread counts, any thread reads)
+std::atomic<float>         g_intensity{0.0f};  // the intensity of the last counted frame
 
 // Render thread only.
 bool          g_viewIsLast = true;  // the game's behaviour until the wrapper says otherwise
@@ -105,8 +107,8 @@ bool Install(const platform::GameImage& image) noexcept
               .get = [] { return Value{Enabled()}; }});
     Register({.name = L"movie-frame.state", .shape = Shape::Text, .help = L"the movie frame: the source now, releases deferred and run",
               .get  = [] {
-                  return Value{std::format(L"{}; source {}; releases deferred {}, run {}", Enabled() ? L"on" : L"off", Source(),
-                                           g_deferred, g_released)};
+                  return Value{std::format(L"{}; source {}; releases deferred {}, run {}; frames with a movie drawn {}",
+                                           Enabled() ? L"on" : L"off", Source(), g_deferred, g_released, FramesDrawn())};
               }});
     platform::Log(L"movie frame: ready (a movie draws in every view: its frame is released after the family's last view)");
     return true;
@@ -121,9 +123,26 @@ void Remove() noexcept
     g_installed = false;
 }
 
-void BeginView(bool last) noexcept
+void BeginView(bool last, const void* view) noexcept
 {
     g_viewIsLast = last;
+    float intensity = 0.0f;
+    if (last && view != nullptr && g_member != 0 && Source() != nullptr &&
+        platform::Read(static_cast<const std::uint8_t*>(view) + facts::kViewCompositeHdrIntensity, intensity) && intensity > 0.0f)
+    {
+        g_intensity.store(intensity, std::memory_order_relaxed);
+        g_drawn.fetch_add(1, std::memory_order_relaxed);
+    }
+}
+
+std::uint32_t FramesDrawn() noexcept
+{
+    return g_drawn.load(std::memory_order_relaxed);
+}
+
+float LastIntensity() noexcept
+{
+    return g_intensity.load(std::memory_order_relaxed);
 }
 
 void EndView() noexcept

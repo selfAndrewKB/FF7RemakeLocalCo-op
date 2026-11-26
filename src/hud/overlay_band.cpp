@@ -35,6 +35,40 @@ IntRect VisibleBand(std::int32_t imageWidth, std::int32_t imageHeight, float vie
     return {x, y, x + bandW, y + bandH};
 }
 
+IntRect CentredPart(const IntRect& band, float aspect) noexcept
+{
+    if (!(aspect > 0.0f) || !std::isfinite(aspect) || band.Width() <= 0 || band.Height() <= 0)
+    {
+        return band;
+    }
+    const auto width = static_cast<std::int32_t>(std::lround(static_cast<float>(band.Height()) * aspect));
+    if (width >= band.Width())
+    {
+        return band;
+    }
+    const std::int32_t x = band.minX + (band.Width() - width) / 2;
+    return {x, band.minY, x + width, band.maxY};
+}
+
+HeldPicture HeldPictureOf(float viewWidth, float viewHeight, float aspect) noexcept
+{
+    const HeldPicture whole{viewWidth, viewHeight, 0.0f, 0.0f};
+    if (!(aspect > 0.0f) || !std::isfinite(aspect) || !std::isfinite(viewWidth) || !std::isfinite(viewHeight) ||
+        !(viewWidth >= 1.0f) || !(viewHeight >= 1.0f))
+    {
+        return whole;
+    }
+    const float difference = aspect - viewWidth / viewHeight;
+    if (std::fabs(difference) <= 0.01f)
+    {
+        return whole;
+    }
+    // Wider than the view: full width, bars above and below; narrower: full height, bars at the sides.
+    const float width  = difference > 0.0f ? viewWidth : std::round(viewHeight * aspect);
+    const float height = difference > 0.0f ? std::round(viewWidth / aspect) : viewHeight;
+    return {width, height, std::floor((viewWidth - width) / 2.0f), std::floor((viewHeight - height) / 2.0f)};
+}
+
 namespace {
 
 // The game's constants: 1/1080 (the layout-scale multiply) and 1/1920 (the contain leaf).

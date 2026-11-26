@@ -42,6 +42,26 @@ struct IntRect
 /// empty rect for unusable sizes.
 IntRect VisibleBand(std::int32_t imageWidth, std::int32_t imageHeight, float viewWidth, float viewHeight) noexcept;
 
+/// The picture a view shows when its camera holds it to `aspect` (width over height), in the view's own units: the
+/// largest rect of that shape, centred, as the engine sizes a constrained view (FViewport::CalculateViewExtents; a
+/// shape within 0.01 of the view's left alone). Sizes are rounded and the offsets floored, which may differ from the
+/// engine's own integer rect by a pixel [ASSUMPTION: its rounding not read]. The whole view for no aspect (0) or
+/// unusable sizes.
+struct HeldPicture
+{
+    float width   = 0.0f;
+    float height  = 0.0f;
+    float offsetX = 0.0f;  // from the view's left and top edges
+    float offsetY = 0.0f;
+    bool  operator==(const HeldPicture&) const = default;
+};
+HeldPicture HeldPictureOf(float viewWidth, float viewHeight, float aspect) noexcept;
+
+/// The centred part of `band` with the shape `aspect` (width over height in the view's pixels, which the band maps to
+/// unstretched): the band itself when it is that shape or narrower, or for no aspect (0) or an empty band. A menu page
+/// made for 16:9 is laid out there on a wider view.
+IntRect CentredPart(const IntRect& band, float aspect) noexcept;
+
 /// The overlay's layout scale with the mod's layout-scale change (hud/layout_code.h): the contain
 /// rule min(height/1080, width/1920), computed as the redirected instructions compute it. For the
 /// 16:9 images the game makes this is exactly its own height/1080.

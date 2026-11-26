@@ -196,6 +196,32 @@ constexpr Reason ReasonOf(const Signals& s) noexcept
     return s.title ? Reason::Title : Reason::None;
 }
 
+/// A menu's screen: a pause menu of any kind, a script-opened menu (a tutorial among them), a shop, a pause-family
+/// widget, a VR simulator or colosseum menu. The game lays these pages out for a 16:9 picture only (a wider layout puts
+/// the panels anchored to an edge apart from the centred ones), so a wider view lays them out in its centred 16:9 part,
+/// as single player shows them on that monitor (hud/overlay_layout.h). The title (`title`, whatever the reason: its menu is a
+/// pause-family widget) is not one: its menu stands in a 3D scene and its layout holds at any width (the list at the
+/// left edge, the header at the right).
+inline constexpr float kMenuPageAspect = 16.0f / 9.0f;  // the shape the game lays its menu pages out for
+constexpr bool IsMenu(Reason reason, bool title) noexcept
+{
+    if (title)
+    {
+        return false;
+    }
+    switch (reason)
+    {
+        case Reason::PauseMenu:
+        case Reason::CinemaPause:
+        case Reason::ChapterPause:
+        case Reason::ScriptMenu:
+        case Reason::Shop:
+        case Reason::PauseWidget:
+        case Reason::ArenaMenu: return true;
+        default: return false;
+    }
+}
+
 /// How many ticks a minigame moment outlives on/off 36: a minigame segment runs as chained acts (the Reactor 5 lock
 /// segment's phases, seen live), and 36 is off for the one tick between an act's release (its step 10) and the
 /// next act's start (its step 2; research/RE-minigame-signal.md), which would flash the split for a frame. The

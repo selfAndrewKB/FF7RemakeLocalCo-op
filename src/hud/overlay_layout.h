@@ -33,13 +33,17 @@ class GameImage;
 
 namespace lss::hud::overlay_layout {
 
-/// A local player's view as fractions of the window (ULocalPlayer Origin and Size).
+/// A local player's view as fractions of the window (ULocalPlayer Origin and Size), the shape its camera holds its
+/// picture to inside it (0: the picture fills the view), and the shape of the centred part the HUD is laid out in (0:
+/// the whole visible part; a menu page made for 16:9 on a wider view).
 struct ViewShare
 {
-    float originX = 0.0f;
-    float originY = 0.0f;
-    float sizeX   = 1.0f;
-    float sizeY   = 1.0f;
+    float originX       = 0.0f;
+    float originY       = 0.0f;
+    float sizeX         = 1.0f;
+    float sizeY         = 1.0f;
+    float pictureAspect = 0.0f;
+    float layoutAspect  = 0.0f;
 };
 /// One per column (index = column).
 using ViewShares = std::array<ViewShare, overlay_pass::kMaxColumns>;
