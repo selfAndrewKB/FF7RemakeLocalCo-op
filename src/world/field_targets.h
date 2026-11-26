@@ -14,7 +14,8 @@
 //     further player the mod makes it with the game's own gate and getters inside the pad's button scope and writes the
 //     three bytes the game writes (held, pressed, the latch cleared on release): the one rule restated here.
 //   - Only chests and ground items (an ObjectTreasure row), NPCs (an ObjectActor row: quest NPCs, shopkeepers; their
-//     talk state's trigger, research/RE-talk-two.md), doors (Door_, HeavyDoor_), curtains (Curtain_),
+//     talk state's trigger, research/RE-talk-two.md; one whose talk now is one the story plays once stays player 1's,
+//     world/story_talks.h), doors (Door_, HeavyDoor_), curtains (Curtain_),
 //     vending machines (VendingMachine_), grappling-hook points (HookShot_) and the member's own swing (TarzanJump_ and
 //     its tag) are pressed, the doors, curtains, machines, hooks and swings while the member's field actions run as the
 //     player's (world/traversal_action.h). A machine's press is noted for the shop act the level then queues (matched

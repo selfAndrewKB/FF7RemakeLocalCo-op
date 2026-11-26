@@ -190,6 +190,7 @@ add_library(LocalSplitScreen SHARED
     src/world/state_signal.cpp
     src/world/state_slots.cpp
     src/world/story_boxes.cpp
+    src/world/story_talks.cpp
     src/world/stuck_spots.cpp
     src/world/talk_gather.cpp
     src/render/area_blend.cpp
@@ -811,6 +812,13 @@ add_executable(StoryBoxRulesTests
 target_include_directories(StoryBoxRulesTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_compile_features(StoryBoxRulesTests PRIVATE cxx_std_20)
 add_test(NAME story_box_rules COMMAND StoryBoxRulesTests)
+
+add_executable(StoryTalkRulesTests
+    tests/story_talk_rules_test.cpp
+)
+target_include_directories(StoryTalkRulesTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_compile_features(StoryTalkRulesTests PRIVATE cxx_std_20)
+add_test(NAME story_talk_rules COMMAND StoryTalkRulesTests)
 
 add_executable(HitchStepTests
     tests/hitch_step_test.cpp

@@ -53,8 +53,6 @@ using EndFn        = void (*)(void* points, std::uint64_t box, void* collider);
 using ActorByTagFn = void* (*)(void* points, const std::uint64_t* tag);
 using NameMapFindFn = std::int32_t* (*)(const void* map, std::int32_t* out, std::uint64_t name);
 using FindRowFn    = void* (*)(const void* tables, std::uint64_t name);
-using SlotIndexFn  = std::int32_t (*)(void* stateManager, const std::uint64_t* object, std::int32_t attribute);
-using BaseLoadedFn = std::uint8_t (*)(void* stateManager, std::int32_t index);
 
 constexpr std::size_t kMaxWaiting = 32;  // more held-back enters than this at once: the next ones are the game's at once
 
@@ -69,8 +67,6 @@ EndFn                   g_end         = nullptr;
 ActorByTagFn            g_actorByTag  = nullptr;
 NameMapFindFn           g_nameMapFind = nullptr;
 FindRowFn               g_findRow     = nullptr;
-SlotIndexFn             g_slotIndex   = nullptr;
-BaseLoadedFn            g_baseLoaded  = nullptr;
 const void*             g_layoutMap   = nullptr;  // g_Map_LayoutNodeName_ToObject (the TMap itself)
 const void*             g_layoutRows  = nullptr;  // the three ObjectLayout tables
 const void*             g_groupRows   = nullptr;  // the three ActorGroup tables
@@ -267,27 +263,12 @@ enum class Sends : std::uint8_t
     NotLoaded,  // the object's states are not loaded
 };
 
-/// The object's trigger slot (attribute 1, found by the game's own slot lookup), or null with `why` NotLoaded or
-/// NoTrigger.
+/// The object's trigger slot (found by the game's own slot lookup), or null with `why` NotLoaded or NoTrigger.
 const std::uint8_t* TriggerSlot(std::uint64_t object, Sends& why) noexcept
 {
-    void*        manager = players::field_root::StateManager();
-    std::int32_t base = -1, slotIndex = -1;
-    std::uint8_t loaded = 0;
-    if (manager == nullptr || !CallGuarded(g_slotIndex, base, manager, &object, 0) ||
-        !CallGuarded(g_baseLoaded, loaded, manager, base) || loaded == 0)
-    {
-        why = Sends::NotLoaded;
-        return nullptr;
-    }
-    why = Sends::NoTrigger;
-    if (!CallGuarded(g_slotIndex, slotIndex, manager, &object, 1) || slotIndex < 0 ||
-        static_cast<std::uint32_t>(slotIndex) >= facts::kStateManagerSlotCount)
-    {
-        return nullptr;
-    }
-    return static_cast<const std::uint8_t*>(
-        ReadPointer(static_cast<const std::uint8_t*>(manager) + facts::kStateManagerSlots, static_cast<std::uint32_t>(slotIndex) * 8u));
+    const state_slots::FoundSlot found = state_slots::ObjectSlot(object, facts::kStateAttributeTrigger);
+    why = found.why == state_slots::Lookup::NotLoaded ? Sends::NotLoaded : Sends::NoTrigger;
+    return found.slot;
 }
 
 /// Whether a box with this trigger slot sends its trigger now: its switch (the linked base slot's off byte, else its own).
@@ -582,13 +563,11 @@ bool Install(const platform::GameImage& image) noexcept
     const auto actorByTag = platform::FindFunction(image, facts::kFieldPointActorByTag);
     const auto mapFind    = platform::FindFunction(image, facts::kNameMapFindIndex);
     const auto findRow    = platform::FindFunction(image, facts::kFindRowInTables);
-    const auto slotIndex  = platform::FindFunction(image, facts::kStateSlotIndex);
-    const auto baseLoaded = platform::FindFunction(image, facts::kStateBaseSlotLoaded);
     const auto layoutMap  = image.Rebase(facts::kLayoutObjectByNodeMap, 3 * sizeof(void*));
     const auto layoutRows = image.Rebase(facts::kTableObjectLayout, 3 * sizeof(void*));
     const auto groupRows  = image.Rebase(facts::kTableActorGroup, 3 * sizeof(void*));
     if (!at || !image.BytesMatch(facts::kStoryBoxBegin, facts::kStoryBoxBeginFirst) || !end || !actorByTag || !mapFind ||
-        !findRow || !slotIndex || !baseLoaded || !layoutMap || !layoutRows || !groupRows || !players::field_root::Installed() ||
+        !findRow || !layoutMap || !layoutRows || !groupRows || !players::field_root::Installed() ||
         !players::weak_object::Installed())
     {
         platform::Log(L"story boxes: an engine check failed; a further player's member fires its own story boxes as it walks "
@@ -600,8 +579,6 @@ bool Install(const platform::GameImage& image) noexcept
     g_actorByTag  = reinterpret_cast<ActorByTagFn>(*actorByTag);
     g_nameMapFind = reinterpret_cast<NameMapFindFn>(*mapFind);
     g_findRow     = reinterpret_cast<FindRowFn>(*findRow);
-    g_slotIndex   = reinterpret_cast<SlotIndexFn>(*slotIndex);
-    g_baseLoaded  = reinterpret_cast<BaseLoadedFn>(*baseLoaded);
     g_layoutMap   = reinterpret_cast<const void*>(*layoutMap);
     g_layoutRows  = reinterpret_cast<const void*>(*layoutRows);
     g_groupRows   = reinterpret_cast<const void*>(*groupRows);

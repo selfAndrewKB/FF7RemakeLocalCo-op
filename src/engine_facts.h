@@ -2459,6 +2459,11 @@ inline constexpr platform::FunctionFact kStateBaseSlotLoaded{L"StateMgr_IsObject
                                                              kStateBaseSlotLoadedEntry};
 inline constexpr std::uint32_t kStateSlotLinkedBase = 0x18;
 inline constexpr std::uint32_t kStateSlotOffByte    = 0x170;
+/// The attributes asked of StateMgr_GetSlotIndex_ByObjectName: 0 the object's base slot, 1 its trigger, 5 its talk (the
+/// field target's press sends that slot's Status, research/RE-talk-two.md).
+inline constexpr std::int32_t  kStateAttributeBase    = 0;
+inline constexpr std::int32_t  kStateAttributeTrigger = 1;
+inline constexpr std::int32_t  kStateAttributeTalk    = 5;
 /// A trigger box's collision component (ATriggerBase::CollisionComponent, a UBoxComponent for ATriggerBox), its
 /// ComponentToWorld (rotation quaternion kComponentWorldRotation 0x1A0, below with the duct facts; translation
 /// kComponentWorldLocation 0x1B0; scale +0x1C0) and UBoxComponent::BoxExtent.

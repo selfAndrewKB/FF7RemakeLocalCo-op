@@ -1,6 +1,9 @@
 #include "world/state_slots.h"
 
+#include "platform/image.h"
+#include "platform/log.h"
 #include "platform/name_text.h"
+#include "players/field_root.h"
 #include "world/data_rows.h"
 
 #include <algorithm>
@@ -10,6 +13,12 @@ namespace lss::world::state_slots {
 namespace {
 
 using platform::Read;
+using SlotIndexFn  = std::int32_t (*)(void* stateManager, const std::uint64_t* object, std::int32_t attribute);
+using BaseLoadedFn = std::uint8_t (*)(void* stateManager, std::int32_t index);
+
+// Set at install, then only read.
+SlotIndexFn  g_slotIndex  = nullptr;
+BaseLoadedFn g_baseLoaded = nullptr;
 
 /// A next-state name is read whole (the FName limit), or its lookup misses.
 constexpr std::size_t kMaxStateChars = 1024;
@@ -19,6 +28,39 @@ constexpr std::size_t kFStringBytes = 16;
 constexpr std::uint32_t kEnterActionsRead = 64;
 
 }  // namespace
+
+bool Install(const platform::GameImage& image) noexcept
+{
+    const auto slotIndex  = platform::FindFunction(image, facts::kStateSlotIndex);
+    const auto baseLoaded = platform::FindFunction(image, facts::kStateBaseSlotLoaded);
+    if (!slotIndex || !baseLoaded || !players::field_root::Installed())
+    {
+        platform::Log(L"state slots: the game's slot lookup was not found; nothing reads an object's slot (story boxes and "
+                      L"story talks stand aside)");
+        return false;
+    }
+    g_slotIndex  = reinterpret_cast<SlotIndexFn>(*slotIndex);
+    g_baseLoaded = reinterpret_cast<BaseLoadedFn>(*baseLoaded);
+    return true;
+}
+
+FoundSlot ObjectSlot(std::uint64_t object, std::int32_t attribute) noexcept
+{
+    void*        manager = players::field_root::StateManager();
+    std::int32_t base = -1, index = -1;
+    std::uint8_t loaded = 0;
+    if (g_slotIndex == nullptr || manager == nullptr || !platform::CallGuarded(g_slotIndex, base, manager, &object, facts::kStateAttributeBase) ||
+        !platform::CallGuarded(g_baseLoaded, loaded, manager, base) || loaded == 0)
+    {
+        return {};
+    }
+    if (!platform::CallGuarded(g_slotIndex, index, manager, &object, attribute))
+    {
+        return {.why = Lookup::NoSlot};
+    }
+    const std::uint8_t* slot = SlotAt(static_cast<const std::uint8_t*>(manager), index);
+    return {.slot = slot, .why = slot != nullptr ? Lookup::Found : Lookup::NoSlot};
+}
 
 std::vector<Slot> Active(const std::uint8_t* sm) noexcept
 try

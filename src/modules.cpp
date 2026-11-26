@@ -114,7 +114,9 @@
 #include "world/shop_act.h"
 #include "world/run_catch_up.h"
 #include "world/state_signal.h"
+#include "world/state_slots.h"
 #include "world/story_boxes.h"
+#include "world/story_talks.h"
 #include "world/stuck_spots.h"
 #include "world/talk_gather.h"
 #include "world/traversal_action.h"
@@ -321,6 +323,9 @@ constexpr std::array kModules{
     Module{.name = L"named actor", .install = Call<&world::named_actor::Install>},
     // without it nothing reads the level's state data: the lead gate and the state triggers from the console stand aside
     Module{.name = L"data rows", .install = Call<&world::data_rows::Install>},
+    // without it nothing finds an object's state slot: the story-box hold stands aside, and further players may start the
+    // talks the story plays once
+    Module{.name = L"state slots", .install = Call<&world::state_slots::Install>},
     // without it a LEAD or a run to a mark on a further player's member stays the player's
     Module{.name = L"lead gate", .install = Call<&players::lead_gate::Install>, .needs = {Need<&world::data_rows::Install>()}},
     // without it an ambient interest walk hands a further player's member to its AI (which can loop on a ladder)
@@ -419,7 +424,8 @@ constexpr std::array kModules{
     Module{.name = L"search arrows", .install = Call<&world::search_arrows::Install>, .remove = &world::search_arrows::Remove},
     // without it a further player's member fires its own story boxes as it walks into them, ahead of the story (removed
     // any time: the restore swaps the enter back; a waiting enter is then the next tick's or dropped, logged)
-    Module{.name = L"story boxes", .install = Call<&world::story_boxes::Install>, .remove = &world::story_boxes::Remove},
+    Module{.name = L"story boxes", .install = Call<&world::story_boxes::Install>, .remove = &world::story_boxes::Remove,
+           .needs = {Need<&world::state_slots::Install>()}},
     // the game's own move of a character beside another; without it nobody is brought over (the run catch-up and the talk
     // gather check it at their own install; the party warp row also names it)
     Module{.name = L"catch-up move", .install = Call<&world::catch_up_move::Install>},
@@ -462,6 +468,8 @@ constexpr std::array kModules{
     // pass there or the console (without the traversal action module it never sends: nobody's action can be ruled out)
     Module{.name = L"stuck spots", .install = Call<&world::stuck_spots::Install>,
            .needs = {Need<&world::state_signal::Install>(), Need<&world::traversal_walkup::Install>()}},
+    // its reading only; the rule itself is read by the field targets below
+    Module{.name = L"story talks", .install = Call<&world::story_talks::Install>},
     // without it further players cannot open chests or doors
     Module{.name = L"field targets", .install = Call<&world::field_targets::Install>, .remove = &world::field_targets::Remove,
            .removal = Removal::WithPlayersOut},

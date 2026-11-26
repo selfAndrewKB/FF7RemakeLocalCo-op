@@ -27,6 +27,7 @@
 #include "platform/steady_ms.h"
 #include "world/actor_place.h"
 #include "world/state_slots.h"
+#include "world/story_talks.h"
 #include "world/traversal_action.h"
 #include "world/traversal_walkup.h"
 
@@ -127,7 +128,8 @@ bool BoardMember(int seat) noexcept
 
 bool PassListened(std::uint64_t name) noexcept;
 
-/// Pressed for a further player now: a chest and an NPC always; a door, a curtain, a vending machine or the member's own
+/// Pressed for a further player now: a chest always; an NPC unless its talk now is one the story plays once
+/// (world/story_talks.h); a door, a curtain, a vending machine or the member's own
 /// swing only while the member's field actions run as its player's (world/traversal_action.h); a door or curtain with a
 /// level signal also only while nothing waits for its signal (PassListened); a switch board also only for a member with
 /// its animation; the grappling hook only while its three lock calls are also redirected
@@ -137,8 +139,8 @@ bool Admitted(Kind kind, int seat, std::uint64_t name) noexcept
 {
     switch (kind)
     {
-        case Kind::Chest:
-        case Kind::Npc: return true;
+        case Kind::Chest: return true;
+        case Kind::Npc: return !story_talks::Held(name);
         case Kind::SignalDoor:
         case Kind::SignalCurtain: return traversal_action::Scoping() && !PassListened(name);
         case Kind::Door:

@@ -1,10 +1,11 @@
 #pragma once
 
 // The level's states as the state manager keeps them, read for the modules that judge them (players/lead_gate's
-// waiters and paths, world/stuck_spots' repair): the active list walked slot by slot, each active slot's object, current
-// state and state row, a state row's triggers with the next state each one leads to (same index), and the state rows by
-// name (research/RE-stuck-spot-repair.md, RE-lead-arrival-wait.md). Reads only, each one guarded; game thread, where
-// the game changes the slots.
+// waiters and paths, world/stuck_spots' repair, world/story_boxes' triggers, world/story_talks): the active list walked
+// slot by slot, an object's slot for one attribute by the game's own lookup, each slot's object, current state and state
+// row, a state row's triggers with the next state each one leads to (same index), and the state rows by name
+// (research/RE-stuck-spot-repair.md, RE-lead-arrival-wait.md). Reads only, each one guarded; game thread, where the
+// game changes the slots.
 
 #include "engine_facts.h"
 #include "platform/guarded.h"
@@ -16,7 +17,35 @@
 #include <type_traits>
 #include <vector>
 
+namespace lss::platform {
+class GameImage;
+}
+
 namespace lss::world::state_slots {
+
+/// Finds the game's slot lookup (an object's slot for an attribute, and whether its base slot is loaded). False (logged)
+/// when either is not where the facts say: ObjectSlot then answers null.
+bool Install(const platform::GameImage& image) noexcept;
+
+/// How ObjectSlot answered.
+enum class Lookup : std::uint8_t
+{
+    Found,
+    NoSlot,     // the object's states are loaded, but it has no slot for that attribute
+    NotLoaded,  // the object's states are not loaded (or the lookup is not installed, or no state manager)
+};
+
+/// An object's slot as ObjectSlot found it, and how.
+struct FoundSlot
+{
+    const std::uint8_t* slot = nullptr;
+    Lookup              why  = Lookup::NotLoaded;
+};
+
+/// The state manager's slot of `object` (its level object name) for `attribute` (facts::kStateAttribute*), as the game's
+/// own reads find it: the object's base slot loaded, then the attribute's index; a null slot with `why` NoSlot or
+/// NotLoaded.
+FoundSlot ObjectSlot(std::uint64_t object, std::int32_t attribute) noexcept;
 
 /// An active slot: its level object, its current state and that state's row (null when unread).
 struct Slot
@@ -24,6 +53,18 @@ struct Slot
     std::int64_t        object = 0, state = 0;
     const std::uint8_t* row    = nullptr;
 };
+
+/// The state manager `sm`'s slot at `index` in its slot array; null when out of range or unread.
+inline const std::uint8_t* SlotAt(const std::uint8_t* sm, std::int32_t index) noexcept
+{
+    const std::uint8_t* slot = nullptr;
+    if (index < 0 || static_cast<std::uint32_t>(index) >= facts::kStateManagerSlotCount ||
+        !platform::Read(sm + facts::kStateManagerSlots + 8u * static_cast<std::uint32_t>(index), slot))
+    {
+        return nullptr;
+    }
+    return slot;
+}
 
 /// How a walk of the active list ended: `fn` stopped it, the list ended (its last node's next is null, as the game
 /// leaves it, or the walk came back to the list object), or the walk was cut short (a node, an index or a slot pointer
@@ -56,9 +97,7 @@ Walk ForEach(const std::uint8_t* sm, Fn&& fn) noexcept
         }
         std::int32_t        index = -1;
         const std::uint8_t* slot  = nullptr;
-        if (platform::Read(node + facts::kStateNodeSlotIndex, index) && index >= 0 &&
-            static_cast<std::uint32_t>(index) < facts::kStateManagerSlotCount &&
-            platform::Read(sm + facts::kStateManagerSlots + 8u * static_cast<std::uint32_t>(index), slot) && slot != nullptr)
+        if (platform::Read(node + facts::kStateNodeSlotIndex, index) && (slot = SlotAt(sm, index)) != nullptr)
         {
             bool stop = false;
             if constexpr (std::is_invocable_v<Fn&, const std::uint8_t*, std::uint32_t>)

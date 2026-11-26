@@ -75,7 +75,7 @@
 
 namespace {
 
-constexpr const wchar_t* kVersion = L"1.2.10-wide-scenes";  // the one version string (the log, UE4SS and the setup app)
+constexpr const wchar_t* kVersion = L"1.2.11-story-talks";  // the one version string (the log, UE4SS and the setup app)
 
 using lss::platform::Log;
 namespace Hook = RC::Unreal::Hook;
