@@ -121,6 +121,7 @@ add_library(LocalSplitScreen SHARED
     src/players/scopes.cpp
     src/players/seat_objects.cpp
     src/players/session.cpp
+    src/players/solo_stretch.cpp
     src/players/weak_object.cpp
     src/players/single_view.cpp
     src/players/split_render.cpp
@@ -517,6 +518,13 @@ add_executable(LeadKeepRulesTests
 target_include_directories(LeadKeepRulesTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_compile_features(LeadKeepRulesTests PRIVATE cxx_std_20)
 add_test(NAME lead_keep_rules COMMAND LeadKeepRulesTests)
+
+add_executable(SoloStretchRulesTests
+    tests/solo_stretch_rules_test.cpp
+)
+target_include_directories(SoloStretchRulesTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_compile_features(SoloStretchRulesTests PRIVATE cxx_std_20)
+add_test(NAME solo_stretch_rules COMMAND SoloStretchRulesTests)
 
 add_executable(StallRulesTests
     tests/stall_rules_test.cpp

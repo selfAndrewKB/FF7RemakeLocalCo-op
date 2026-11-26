@@ -71,7 +71,7 @@
 
 namespace {
 
-constexpr const wchar_t* kVersion = L"1.2.3-story-curtain";  // the one version string (the log, UE4SS and the setup app)
+constexpr const wchar_t* kVersion = L"1.2.4-vent-alone";  // the one version string (the log, UE4SS and the setup app)
 
 using lss::platform::Log;
 namespace Hook = RC::Unreal::Hook;
@@ -159,13 +159,13 @@ void RegisterSeatCommands(lss::players::Session& session, int seat, const std::w
     Register({.name = std::format(L"{}.in", prefix), .shape = Shape::OnOff, .help = std::format(L"{} is in", name),
               .get = [&session, seat] { return Value{session.In(seat)}; }});
     Register({.name = std::format(L"{}.rejoin", prefix), .shape = Shape::OnOff,
-              .help = std::format(L"{} was taken out by a world change and joins again once the field is back ('{}' cancels)", name, leave),
+              .help = std::format(L"{} was taken out by a world change or a solo story stretch and joins again once the field is back or the stretch is over ('{}' cancels)", name, leave),
               .get  = [&session, seat] { return Value{session.RejoinPending(seat)}; }});
     Register({.name  = std::format(L"{}.state", prefix),
               .shape = Shape::Word,
               .words = {L"out", L"awaiting", L"rejoining", L"in", L"playing", L"handed"},
-              .help  = L"out, awaiting (asked for; joins once its member is free), rejoining (taken out by a world change; joins "
-                       L"again once the field is back), in (between a seat and the next, momentary), playing (holds its member), "
+              .help  = L"out, awaiting (asked for; joins once its member is free), rejoining (taken out by a world change or a solo story stretch; joins "
+                       L"again once the field is back or the stretch is over), in (between a seat and the next, momentary), playing (holds its member), "
                        L"or handed (its member is with its AI while the game's leader is: a scene, a field action, the lock; or "
                        L"for the member's own hold: a script, an animation, a guide the level waits on; the seat is kept)",
               .get   = [&session, seat] { return Value{std::wstring(lss::players::StateName(session.State(seat)))}; }});

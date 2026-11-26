@@ -36,6 +36,9 @@
 // (players/field_exit.h, with a field-step check in Tick as the fallback), and each joins again in seat order (a
 // seat waits while a lower seat's rejoin is pending, so each takes back its column), taking its member again, once
 // the field has been steady for a moment with player 1 on a character.
+// Story stretches the game plays with player 1's character alone (players/solo_stretch.h): at the start every seat
+// leaves through the plain leave (the field stays), each marked to join again; while it runs no seat joins (a join asked
+// for is held to its end); at its end each joins again as after a world change, in the order of the columns they held.
 //
 // State ownership: the session owns each seat's record (its local player, the rejoin, the wait, the hand and hold,
 // the member's weak pair, the log keys) and resets it on the leave, the release and the forget; the seat's game
@@ -47,6 +50,7 @@
 #include "players/party_member.h"
 #include "players/seat_state.h"
 #include "players/seats.h"
+#include "players/solo_stretch_rules.h"
 
 #include <array>
 #include <chrono>
@@ -250,6 +254,11 @@ private:
     bool TakeOut(Seat& seat, bool worldChange) noexcept;
     /// Every seat out, the last first (the engine list's order), each to join again once the field is back.
     void LeaveForWorldChange(const wchar_t* why) noexcept;
+    /// Each seat in notes the column it holds, so its rejoin takes the same one back.
+    void NoteColumns() noexcept;
+    /// The story stretch played with player 1's character alone (solo_stretch): its start and end logged, every seat in
+    /// taken out while it runs (retried each check while a leave is refused).
+    void TickSoloStretch(bool steady, const std::wstring& location) noexcept;
     /// The seat's player joins again: after a world change once the field has been back for a moment, and while
     /// it waits for a member once the row's member is free.
     void TryRejoin(Seat& seat) noexcept;
@@ -310,6 +319,7 @@ private:
     MirrorPlayers        mirror_;
     RC::Unreal::UObject* gameInstance_ = nullptr;  // kept after a leave: the instance lives as long as the game
     bool                 worldChangeStuck_   = false;  // a world change could not take a seat out; not retried
+    const solo_stretch_rules::Stretch* soloStretch_ = nullptr;  // the stretch running now, or null
     bool                 fieldExitInstalled_ = false;
     std::uintptr_t       removeLocalPlayer_ = 0;
     bool                 cameraInstalled_   = false;

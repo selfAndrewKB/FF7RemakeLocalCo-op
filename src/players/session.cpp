@@ -31,6 +31,7 @@
 #include "players/party_seat.h"
 #include "players/seat_camera.h"
 #include "players/seat_objects.h"
+#include "players/solo_stretch.h"
 #include "players/weak_object.h"
 #include "battle/arena_warp.h"
 #include "battle/command_menu.h"
@@ -272,17 +273,7 @@ void Session::OnFieldExit(void* self, const wchar_t* caller) noexcept
 void Session::LeaveForWorldChange(const wchar_t* why) noexcept
 {
     lead_gate::ForgetAll();  // the field goes with its level (OnFieldExit's reason; the field-step check comes here directly)
-    // Each seat's column first, before any leaves (the list closes up behind a leave): the rejoin restores that order.
-    auto* players = LocalPlayers(gameInstance_);
-    for (int index = 1; index <= kSeatsBuilt; ++index)
-    {
-        Seat& seat     = seats_[index];
-        seat.lastColumn = kNoColumn;
-        for (std::int32_t i = 1; players != nullptr && seat.localPlayer != nullptr && i < players->Num(); ++i)
-        {
-            seat.lastColumn = (*players)[i] == seat.localPlayer ? i : seat.lastColumn;
-        }
-    }
+    NoteColumns();
     // The highest seat first (any order works: RemoveLocalPlayer takes a player from anywhere in the list).
     for (int index = kSeatsBuilt; index >= 1; --index)
     {
@@ -309,6 +300,66 @@ void Session::LeaveForWorldChange(const wchar_t* why) noexcept
     }
 }
 
+void Session::NoteColumns() noexcept
+{
+    // Before any leaves (the list closes up behind a leave): the rejoin restores this order.
+    auto* players = LocalPlayers(gameInstance_);
+    for (int index = 1; index <= kSeatsBuilt; ++index)
+    {
+        Seat& seat      = seats_[index];
+        seat.lastColumn = kNoColumn;
+        for (std::int32_t i = 1; players != nullptr && seat.localPlayer != nullptr && i < players->Num(); ++i)
+        {
+            seat.lastColumn = (*players)[i] == seat.localPlayer ? i : seat.lastColumn;
+        }
+    }
+}
+
+void Session::TickSoloStretch(bool steady, const std::wstring& location) noexcept
+{
+    // Read on the steady field only (a load's or an exit's steps keep the last answer; a rejoin waits for the steady
+    // field anyway).
+    const solo_stretch_rules::Stretch* const now   = steady ? solo_stretch::Current(location) : soloStretch_;
+    const bool                               begun = now != nullptr && now != soloStretch_;
+    if (now != soloStretch_)
+    {
+        if (now != nullptr)
+        {
+            platform::Log(L"solo stretch: {} begins (the level state {} is active): players 2 and 3 leave, and join again at its end",
+                          now->what, now->state);
+            NoteColumns();
+        }
+        else
+        {
+            int waiting = 0;
+            for (int index = 1; index <= kSeatsBuilt; ++index)
+            {
+                waiting += seats_[index].rejoin.pending || seats_[index].awaiting ? 1 : 0;
+            }
+            platform::Log(L"solo stretch: {} is over{}", soloStretch_->what,
+                          waiting != 0 ? L": players 2 and 3 join again" : L" (nobody to bring back)");
+        }
+        soloStretch_ = now;
+    }
+    // At the start, then (a leave the funnel refused, logged by the leave) every retry interval while it runs, on the
+    // steady field only (a load or an exit takes the seats out itself).
+    if (soloStretch_ == nullptr || Count() == 0 || !steady || (!begun && ticks_ % kSeatRetryTicks != 0))
+    {
+        return;
+    }
+    // The highest seat first, as at a world change.
+    for (int index = kSeatsBuilt; index >= 1; --index)
+    {
+        Seat& seat = seats_[index];
+        if (seat.localPlayer != nullptr && TakeOut(seat, false))
+        {
+            seat.awaiting = false;
+            seat.rejoin   = Rejoin{.pending = true};
+            platform::Log(L"solo stretch: {} left; it joins again at the stretch's end ({} cancels)", seat.Name(), LeaveKey(seat.index));
+        }
+    }
+}
+
 void Session::Tick() noexcept
 try
 {
@@ -330,6 +381,7 @@ try
     {
         worldChangeStuck_ = false;
     }
+    TickSoloStretch(steady, game.location);
     // A kept talk whose end was not heard at the leader's return (a world change or a retry inside it), with or without
     // a further player in: over once the field is gone (unread, or no field root) or leaving (not running, or past the
     // steady step), or the lock is free with the game's leader on its player.
@@ -437,7 +489,8 @@ try
         const bool  earlier = o.lastColumn < seat.lastColumn || (o.lastColumn == seat.lastColumn && other < seat.index);
         lowerPending = lowerPending || (other != seat.index && o.rejoin.pending && o.localPlayer == nullptr && earlier);
     }
-    const bool ready = game.valid && game.state == kStatePlay && game.hasRoot && game.running && game.step == kStepSteady &&
+    const bool ready = soloStretch_ == nullptr && game.valid && game.state == kStatePlay && game.hasRoot && game.running &&
+                       game.step == kStepSteady &&
                        players != nullptr && players->Num() == 1 + Count() + Mirrors() && !lowerPending &&
                        Field(ControllerOf((*players)[0]), facts::kControllerPawn) != nullptr;
     const auto now = std::chrono::steady_clock::now();
@@ -694,7 +747,8 @@ void Session::SettleRank(Seat& seat, void* playerOneController) noexcept
 
 void Session::Join(int index) noexcept
 {
-    if (SeatBuilt(index))
+    // During a solo stretch JoinNow holds the join; the rank is chosen at the real join, from the party then.
+    if (SeatBuilt(index) && soloStretch_ == nullptr)
     {
         Seat& seat = seats_[index];
         if (!ClaimsRank(seat))
@@ -873,6 +927,17 @@ try
         platform::Log(L"{} already waits for its member to be free (see above; {} stops the wait)", seat.Name(), LeaveKey(seat.index));
         return;
     }
+    if (soloStretch_ != nullptr)
+    {
+        // Held, not refused: the seat joins at the stretch's end as the seats it took out do.
+        if (!seat.rejoin.pending)
+        {
+            seat.rejoin = Rejoin{.pending = true};
+            platform::Log(L"join held: {} is played with player 1 alone; {} joins at its end ({} cancels)", soloStretch_->what,
+                          seat.Name(), LeaveKey(seat.index));
+        }
+        return;
+    }
     if (!own_controller::CanRename())
     {
         platform::Log(L"join refused: the camera actor's name text cannot be changed (page protection refused)");
@@ -993,7 +1058,7 @@ void Session::Leave(int index) noexcept
     if (seat.rejoin.pending)
     {
         seat.rejoin = Rejoin{};
-        platform::Log(L"{} no longer rejoins after the world change", seat.Name());
+        platform::Log(L"{} no longer rejoins", seat.Name());
     }
     if (seat.awaiting)
     {

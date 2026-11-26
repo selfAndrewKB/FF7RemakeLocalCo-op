@@ -10,7 +10,7 @@ enum class SeatState
 {
     Out,        // no player in the seat
     Awaiting,   // asked for; joins once its member is free
-    Rejoining,  // taken out by a world change; joins again once the field is back
+    Rejoining,  // taken out by a world change or a solo story stretch; joins again when the field is back or it is over
     In,         // the player is in, between a seat and the next (momentary)
     Playing,    // holds its member
     Handed,     // its member is with its AI while the game's leader is, or for the member's own hold; the seat is kept
@@ -23,7 +23,7 @@ struct SeatFlags
     bool seated        = false;  // it holds its member
     bool handedToAi    = false;  // the member is with its AI (the hand)
     bool awaiting      = false;  // asked for, out until the row's member is free
-    bool rejoinPending = false;  // taken out by a world change, joins again when the field is back
+    bool rejoinPending = false;  // taken out by a world change or a solo story stretch, joins again after it
 };
 
 /// One word for the flags. Out of the game: a wait for a member first (a waiting player keeps waiting through a

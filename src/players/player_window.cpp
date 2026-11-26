@@ -238,7 +238,7 @@ void SetWaitNote(int seat)
 }
 
 /// The seat of players 2 and 3 whose player is out for now with `user`'s device on it (a join that waits, a player the
-/// session put back into a wait, a rejoin after a world change), or -1. Such a device plays no one yet but is no spare.
+/// session put back into a wait, a rejoin after a world change or a solo story stretch), or -1. Such a device plays no one yet but is no spare.
 int WaitingSeatOf(int user) noexcept
 {
     const auto table = pad_table::Table();
