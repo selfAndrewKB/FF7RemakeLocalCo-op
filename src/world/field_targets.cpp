@@ -25,6 +25,7 @@
 #include "world/target_icons.h"
 #include "world/talk_presses.h"
 #include "platform/steady_ms.h"
+#include "world/actor_place.h"
 #include "world/state_slots.h"
 #include "world/traversal_action.h"
 #include "world/traversal_walkup.h"
@@ -32,6 +33,7 @@
 #include <algorithm>
 #include <array>
 #include <bitset>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <format>
@@ -364,6 +366,8 @@ catch (...)
 /// session. The doors whose actor was not found are logged once and read again when a seat's pick classifies them again.
 std::unordered_map<std::uint64_t, std::vector<std::int64_t>> g_doorSignals;
 std::unordered_set<std::uint64_t>                            g_doorsUnfound;
+/// Each signalled door's actor place, read with its signals (a door's actor stays where it was placed; it swings).
+std::unordered_map<std::uint64_t, platform::GameVector>      g_doorPlaces;
 
 /// The signals the signalled doors send, each with the level object that waits for it now (absent: nothing waits), and
 /// each signalled door's last verdict (true: kept for player 1), for the log. Refreshed by ReadListeners.
@@ -495,6 +499,10 @@ try
     const std::vector<std::int64_t>& kept = g_doorSignals[name] = std::move(signals);
     if (!kept.empty())
     {
+        if (platform::GameVector where; actor_place::ActorLocation(actor, where))
+        {
+            g_doorPlaces[name] = where;
+        }
         ReadListeners();
     }
     return kept;
@@ -1440,6 +1448,27 @@ std::uint64_t FirstTag(const void* member) noexcept
     return tags != nullptr && Read(static_cast<const std::uint8_t*>(member) + facts::kActorTags + 8, count) && count > 0 && Read(tags, tag)
                ? tag
                : 0;
+}
+
+bool ListenedDoorNear(const platform::GameVector& at, float radius, ListenedDoor& out) noexcept
+try
+{
+    bool found = false;
+    for (const auto& [name, where] : g_doorPlaces)
+    {
+        // Within the radius up and down too: a door on another floor is not on the way.
+        const float distance = actor_place::FlatDistance(where, at);
+        if (distance <= radius && std::abs(where.z - at.z) <= radius && DoorListened(name) && (!found || distance < out.distance))
+        {
+            out   = ListenedDoor{name, distance};
+            found = true;
+        }
+    }
+    return found;
+}
+catch (...)
+{
+    return false;
 }
 
 std::wstring Reading() noexcept

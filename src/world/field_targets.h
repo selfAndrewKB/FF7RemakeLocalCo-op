@@ -49,6 +49,9 @@
 // Logged: Info at install and placement; Debug per target change of a further player, per press, per chest noted and per
 // open begun as a further player's; the `field.targets` reading (with each player's icon counts).
 
+#include "platform/game_vectors.h"
+
+#include <cstdint>
 #include <string>
 
 namespace lss::platform {
@@ -108,5 +111,18 @@ void* LayoutRow(std::uint64_t name) noexcept;
 
 /// A character's first actor tag (the name the field's rows and events key a party member on); 0 when unread.
 std::uint64_t FirstTag(const void* member) noexcept;
+
+/// A door a level state waits on (player 1's while it does): no further player's open sends its signal, and a
+/// companion's AI opens it on its path.
+struct ListenedDoor
+{
+    std::uint64_t name     = 0;    // its target name
+    float         distance = 0.0f; // 2D, game units, from the point asked about
+};
+
+/// The nearest door a level state waits on now whose actor stood within `radius` of `at` (2D, game units; and within
+/// `radius` up or down) when the door was first met by a player's pick (a door's actor stays where it was placed; a door
+/// no pick has met is not known). False with none. Game thread.
+bool ListenedDoorNear(const platform::GameVector& at, float radius, ListenedDoor& out) noexcept;
 
 }  // namespace lss::world::field_targets

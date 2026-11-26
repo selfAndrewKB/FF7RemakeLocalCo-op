@@ -18,6 +18,7 @@
 #include "players/state_path.h"
 #include "world/actor_place.h"
 #include "world/data_rows.h"
+#include "world/field_targets.h"
 #include "world/state_slots.h"
 #include "world/story_boxes.h"
 #include "world/traversal_walkup.h"
@@ -49,7 +50,7 @@ using FieldPointFindFn = const std::uint8_t* (*)(void* points, const std::int64_
 
 // A staging lead's or run's waiters are read again this often (the marker each call).
 constexpr std::uint32_t kCensusEveryTicks = 60;
-constexpr float         kAiOnlySpotCensus = 3000.0f;  // cm: how far from a kept move's start an AI-only spot is named in the log
+constexpr float         kCrossingCensus   = 3000.0f;  // cm: how far from a kept move's start an AI-only spot or waited-on door is named in the log
 constexpr std::uint32_t kMaxIconRecords   = 64;
 constexpr std::size_t   kMaxNameChars     = 96;
 // How many of the member's own states ahead are walked for a further move.
@@ -100,7 +101,9 @@ struct Judgment
     bool          leadIn     = false;  // a scene lead-in by name (lead_keep_rules::SceneLeadIn); SceneLeadIn reads the object's slot
     bool          pointKnown = false;  // its destination is a field point of the loaded level (`point`)
     bool          reached    = false;  // measured within the hand radius while the move was needed, kept and signalling (this setting)
-    std::wstring  crossing;            // reached at an AI-only spot on the way instead (its kind and tag; empty: at the point)
+    std::wstring  crossing;            // reached at an AI-only spot or a waited-on door on the way instead (empty: at the point)
+    std::wstring  crossingWhy;         // why only its AI goes on from there, and what it does there
+    float         crossingRadius = 0.0f;
     std::int64_t  destination = 0;
     GameVector    point;
     std::uint32_t censusTick = 0;
@@ -1090,25 +1093,43 @@ try
         away           = std::hypot(dx, dy);
         last.reached   = lead_keep_rules::Reached(dx, dy);
         // A spot on the way only the companion's AI may take: no player can, and the level opens it to everyone only
-        // after the companions took it, so the move would wait for ever on a player's member.
+        // after the companions took it, so the move would wait for ever on a player's member. A door a level state waits
+        // on likewise: no player's open but player 1's sends its signal, and the companion's AI opens it on its path.
         world::traversal_walkup::AiOnlySpot spot;
+        world::field_targets::ListenedDoor  door;
         if (!last.reached && world::traversal_walkup::AiOnlySpotNear(at, lead_keep_rules::kCrossingRadius, spot))
         {
-            last.reached  = true;
-            last.crossing = std::format(L"{} {}", spot.kind, spot.tag);
-            away          = spot.distance;
+            last.reached        = true;
+            last.crossing       = std::format(L"{} {}", spot.kind, spot.tag);
+            last.crossingWhy    = L"which only its AI may take now (the level's NPC-only state): to its AI, which takes it";
+            last.crossingRadius = lead_keep_rules::kCrossingRadius;
+            away                = spot.distance;
+        }
+        else if (!last.reached && world::field_targets::ListenedDoorNear(at, lead_keep_rules::kDoorCrossingRadius, door))
+        {
+            last.reached        = true;
+            last.crossing       = L"door " + world::field_targets::NameOf(door.name);
+            last.crossingWhy    = L"which a level state waits on (only player 1's open or a companion's sends its signal): to its "
+                                  L"AI, which opens it on its path";
+            last.crossingRadius = lead_keep_rules::kDoorCrossingRadius;
+            away                = door.distance;
         }
     }
     if (starting && placed)
     {
-        // Which AI-only spot the move starts near, if any: a crossing too far from the spot's actor for the radius shows
-        // here first.
+        // Which AI-only spot and waited-on door the move starts near, if any: a crossing too far from its actor for the
+        // radius shows here first.
         world::traversal_walkup::AiOnlySpot spot;
-        platform::LogDebug(L"lead gate: {}'s kept move starts {}", Name(object),
-                           world::traversal_walkup::AiOnlySpotNear(at, kAiOnlySpotCensus, spot)
+        world::field_targets::ListenedDoor  door;
+        platform::LogDebug(L"lead gate: {}'s kept move starts {}, and {}", Name(object),
+                           world::traversal_walkup::AiOnlySpotNear(at, kCrossingCensus, spot)
                                ? std::format(L"{:.1f} m from the {} {}, which only a companion's AI may take now", spot.distance / 100,
                                              spot.kind, spot.tag)
-                               : std::format(L"with no AI-only spot within {:.0f} m", kAiOnlySpotCensus / 100));
+                               : std::format(L"with no AI-only spot within {:.0f} m", kCrossingCensus / 100),
+                           world::field_targets::ListenedDoorNear(at, kCrossingCensus, door)
+                               ? std::format(L"{:.1f} m from the door {}, which a level state waits on", door.distance / 100,
+                                             world::field_targets::NameOf(door.name))
+                               : std::format(L"no door a level state waits on within {:.0f} m", kCrossingCensus / 100));
     }
     const Verdict was = last.verdict;
     last.verdict      = lead_keep_rules::Decide(needed, keeps, last.pointKnown, last.signals, last.reached, last.ownBox != 0);
@@ -1130,10 +1151,9 @@ try
     }
     if (last.verdict == Verdict::AtMark && was != Verdict::AtMark && !last.crossing.empty())
     {
-        platform::Log(L"lead gate: {} brought within {:.1f} m of the {} (the crossing radius {:.1f} m), which only its AI may take "
-                      L"now (the level's NPC-only state): to its AI, which takes it and finishes the move to {}; back to its "
-                      L"player at the level's next setting",
-                      Name(object), away / 100, last.crossing, lead_keep_rules::kCrossingRadius / 100, Name(last.destination));
+        platform::Log(L"lead gate: {} brought within {:.1f} m of the {} (the crossing radius {:.1f} m), {} and finishes the move to "
+                      L"{}; back to its player at the level's next setting",
+                      Name(object), away / 100, last.crossing, last.crossingRadius / 100, last.crossingWhy, Name(last.destination));
     }
     else if (last.verdict == Verdict::AtMark && was != Verdict::AtMark)
     {

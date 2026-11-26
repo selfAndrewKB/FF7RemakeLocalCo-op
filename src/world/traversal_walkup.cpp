@@ -855,7 +855,7 @@ try
         {
             return;
         }
-        const float distance = std::hypot(where.x - at.x, where.y - at.y);
+        const float distance = actor_place::FlatDistance(where, at);
         if (distance <= radius && (!found || distance < out.distance))
         {
             out   = AiOnlySpot{actor, facts::kWalkUpClasses[cls].name, platform::NameText(key), distance};
