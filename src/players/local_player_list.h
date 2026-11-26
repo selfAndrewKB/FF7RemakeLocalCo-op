@@ -12,7 +12,7 @@
 // Destroyed override), are read before the removal and destroyed after it, if still the same objects: the main
 // camera actor and the battle-talk actor.
 // Fill: the stock UCameraComponent::SetConstraintAspectRatio(false) on a camera manager's main camera, so the view
-// fills its share of the window (the End camera actor constrains to 16:9 by default).
+// fills its share of the window (the End camera actor constrains to 16:9 by default); Hold sets either value.
 // Every call must run on the game thread, outside the frame's drawing.
 
 #include <cstdint>
@@ -83,8 +83,12 @@ struct Destroyed
 };
 Destroyed DestroyLeftovers(const Leftovers& leftovers) noexcept;
 
+/// The camera manager's main camera's UCameraComponent (guarded reads), or null.
+RC::Unreal::UObject* MainCameraComponent(const void* cameraManager) noexcept;
 /// SetConstraintAspectRatio(false) on the camera manager's main camera. False if anything is missing.
 bool FillView(RC::Unreal::UObject* cameraManager) noexcept;
+/// SetConstraintAspectRatio(`constrain`) on the camera manager's main camera. False if anything is missing.
+bool HoldView(RC::Unreal::UObject* cameraManager, bool constrain) noexcept;
 
 /// An object's full name, "none" for null, "(unnamed)" if the lookup raised.
 std::wstring Describe(RC::Unreal::UObject* object);

@@ -8,6 +8,7 @@
 #include "platform/log.h"
 #include "platform/verified_code.h"
 #include "players/field_root.h"
+#include "views/main_camera_shape.h"
 #include "world/shop_act.h"
 #include "world/traversal_action.h"
 
@@ -163,13 +164,10 @@ Slots ReadSlots(const void* manager) noexcept
         return now;
     }
     // The main camera's constraint and aspect (the picture's shape inside the view).
-    const auto* camera    = Bytes(platform::ReadPointer(manager, facts::kCameraManagerMainCamera));
-    const auto* component = Bytes(platform::ReadPointer(camera, facts::kCameraActorComponent));
-    std::uint32_t flags   = 0;
-    if (component != nullptr && Read(component + facts::kCameraComponentFlags, flags) &&
-        Read(component + facts::kCameraComponentAspect, now.aspect))
+    if (main_camera_shape::MainCamera main; main_camera_shape::ReadMainCamera(manager, main))
     {
-        now.constrain = (flags & 1u) != 0;
+        now.constrain = main.constrained;
+        now.aspect    = main.aspect;
     }
     now.valid = true;
     return now;

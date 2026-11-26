@@ -232,15 +232,14 @@ bool Add(std::int32_t column, bool atLeave) noexcept
         return false;
     }
     g_fault = nullptr;
-    // Each view fills its column (the join does the same for both halves): the End camera actor constrains to 16:9.
-    const bool filledOne    = list::FillView(g_managerOne);
+    // The mirror's view fills its column: the End camera actor constrains to 16:9 (player 1's from this tick's views,
+    // views/main_camera_shape).
     const bool filledMirror = list::FillView(m.manager);
     players::split_render::OnJoin();  // further views: the effects the split rule clears, back on
     TellSceneCamera();
-    platform::Log(L"mirror player: in column {} (controller id {}, controller {:#x}, camera manager {:#x}, player 1's {:#x}; views "
-                  L"filled: player 1 {}, the mirror {}); its camera manager takes every slot of player 1's before each update{}",
-                  column + 1, id, Address(m.controller), Address(m.manager), Address(g_managerOne), YesNo(filledOne),
-                  YesNo(filledMirror),
+    platform::Log(L"mirror player: in column {} (controller id {}, controller {:#x}, camera manager {:#x}, player 1's {:#x}; its "
+                  L"view filled: {}); its camera manager takes every slot of player 1's before each update{}",
+                  column + 1, id, Address(m.controller), Address(m.manager), Address(g_managerOne), YesNo(filledMirror),
                   m.controller == nullptr || m.manager == nullptr ? L" (its controller or manager is not set yet: read again each tick)" : L"");
     return true;
 }

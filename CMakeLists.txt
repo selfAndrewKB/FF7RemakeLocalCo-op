@@ -158,6 +158,7 @@ add_library(LocalSplitScreen SHARED
     src/views/display_config.cpp
     src/views/display_move.cpp
     src/views/game_window.cpp
+    src/views/main_camera_shape.cpp
     src/views/mirror_player.cpp
     src/views/rail_scene.cpp
     src/views/scene_camera.cpp

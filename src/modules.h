@@ -72,6 +72,7 @@ struct Columns
     int  wanted      = 1;      // the columns the frame shows: the players', the span's while held, or the console's
     int  alone       = 1;      // the columns with player 1 alone (the mirrors' count while no seat is in)
     bool columnsHeld = false;  // columns held beyond the players: the span's hold or the console's view-columns
+    bool viewsWanted = false;  // a further player in or the span held: the letterbox patch's want, from the tick's start
 };
 
 /// Game thread, once per engine tick right after the session's: the letterbox patch and the window span toward the

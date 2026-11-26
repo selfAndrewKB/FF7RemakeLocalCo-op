@@ -1014,13 +1014,12 @@ try
         platform::Log(L"join: {} takes column {} (the players before it in the list: {})", seat.Name(), playersIn + 1, playersIn);
     }
 
+    // Player 1's camera fills its view from this tick's views (views/main_camera_shape), the seat's here: it is spawned
+    // with the join and gone with the leave.
     UObject* seatController = Controller(seat);
-    UObject* managerOne     = Field(playerOneController, facts::kControllerCameraManager);
     UObject* managerSeat    = Field(seatController, facts::kControllerCameraManager);
-    const bool filledOne    = local_player_list::FillView(managerOne);
     const bool filledSeat   = local_player_list::FillView(managerSeat);
-    platform::Log(L"join: {} is in; views filled: player 1 {}, {} {}", seat.Name(), filledOne ? L"yes" : L"NO", seat.Name(),
-                  filledSeat ? L"yes" : L"NO");
+    platform::Log(L"join: {} is in; its view filled: {}", seat.Name(), filledSeat ? L"yes" : L"NO");
     split_render::OnJoin();
     pad_buttons::SetPads(SeatIds());  // from here the seat's pad's buttons are its own
     scopes::BindController(seat.index, seatController);

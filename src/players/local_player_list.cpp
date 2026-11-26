@@ -245,29 +245,52 @@ Destroyed DestroyLeftovers(const Leftovers& leftovers) noexcept
     return gone;
 }
 
+UObject* MainCameraComponent(const void* cameraManager) noexcept
+{
+    return static_cast<UObject*>(
+        platform::ReadPointer(platform::ReadPointer(cameraManager, facts::kCameraManagerMainCamera), facts::kCameraActorComponent));
+}
+
 bool FillView(UObject* cameraManager) noexcept
+{
+    return HoldView(cameraManager, false);
+}
+
+bool HoldView(UObject* cameraManager, bool constrain) noexcept
 try
 {
-    UObject* cameraActor = Field(cameraManager, facts::kCameraManagerMainCamera);
-    auto*    component   = cameraActor == nullptr
-                               ? nullptr
-                               : cameraActor->GetValuePtrByPropertyNameInChain<UObject*>(STR("CameraComponent"));
-    auto*    setter      = UObjectGlobals::StaticFindObject<UFunction*>(
-        nullptr, nullptr, STR("/Script/Engine.CameraComponent:SetConstraintAspectRatio"));
-    if (component == nullptr || *component == nullptr || setter == nullptr)
-    {
-        return false;
-    }
-    auto* parameter =
-        setter->FindProperty(RC::Unreal::FName(STR("bInConstrainAspectRatio"), RC::Unreal::FNAME_Find));
+    // The setter is a native function, alive for the whole session: looked up by name (an object walk in UE4SS) once,
+    // never again, as the views switch at every collapsed moment and a refused call is retried each tick.
+    static UFunction*   setter = nullptr;
+    static std::int32_t value  = -1;  // its bool parameter's offset in the frame
+    static bool         looked = false;
     alignas(8) std::uint8_t frame[16]{};
-    if (parameter == nullptr || parameter->GetSize() != 1 || setter->GetParmsSize() > static_cast<std::int32_t>(sizeof(frame)) ||
-        parameter->GetOffset_Internal() < 0 || parameter->GetOffset_Internal() >= setter->GetParmsSize())
+    if (setter == nullptr)
+    {
+        if (looked)
+        {
+            return false;
+        }
+        looked = true;
+        auto* found = UObjectGlobals::StaticFindObject<UFunction*>(nullptr, nullptr,
+                                                                   STR("/Script/Engine.CameraComponent:SetConstraintAspectRatio"));
+        auto* parameter =
+            found == nullptr ? nullptr : found->FindProperty(RC::Unreal::FName(STR("bInConstrainAspectRatio"), RC::Unreal::FNAME_Find));
+        if (parameter == nullptr || parameter->GetSize() != 1 || found->GetParmsSize() > static_cast<std::int32_t>(sizeof(frame)) ||
+            parameter->GetOffset_Internal() < 0 || parameter->GetOffset_Internal() >= found->GetParmsSize())
+        {
+            return false;
+        }
+        value  = parameter->GetOffset_Internal();
+        setter = found;
+    }
+    UObject* component = MainCameraComponent(cameraManager);
+    if (component == nullptr)
     {
         return false;
     }
-    frame[parameter->GetOffset_Internal()] = 0;  // false: fill the view, keep the camera's FOV
-    return GuardedProcessEvent(*component, setter, frame);
+    frame[value] = constrain ? 1 : 0;  // false: fill the view, keep the camera's FOV
+    return GuardedProcessEvent(component, setter, frame);
 }
 catch (...)
 {

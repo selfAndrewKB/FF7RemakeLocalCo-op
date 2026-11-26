@@ -662,10 +662,11 @@ void TickBeforeSession(const void* managerOne) noexcept
 
 Columns TickColumns(const ColumnsIn& in) noexcept
 {
-    views::letterbox_patch::Tick(in.playersIn > 1 || views::window_span::Held());
+    Columns columns;
+    columns.viewsWanted = in.playersIn > 1 || views::window_span::Held();
+    views::letterbox_patch::Tick(columns.viewsWanted);
     views::window_span::Tick(in.playersIn > 1);
     // The columns this frame shows (views/column_rules.h): the players, the span's while held, or the console's.
-    Columns columns;
     columns.held        = views::window_span::Held() ? views::window_span::Columns() : 0;
     columns.wanted      = views::column_rules::Wanted(in.playersIn, columns.held, views::column_layout::Override());
     columns.alone       = views::column_rules::Wanted(1, columns.held, views::column_layout::Override());

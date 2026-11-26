@@ -49,6 +49,7 @@
 #include "views/column_rules.h"
 #include "views/column_source.h"
 #include "views/columns.h"
+#include "views/main_camera_shape.h"
 #include "views/mirror_player.h"
 #include "views/scene_camera.h"
 #include "views/whole_screen.h"
@@ -71,7 +72,7 @@
 
 namespace {
 
-constexpr const wchar_t* kVersion = L"1.2.7-phase-hand";  // the one version string (the log, UE4SS and the setup app)
+constexpr const wchar_t* kVersion = L"1.2.8-camera-shape";  // the one version string (the log, UE4SS and the setup app)
 
 using lss::platform::Log;
 namespace Hook = RC::Unreal::Hook;
@@ -378,6 +379,11 @@ private:
         // The other way round (the split decided while the switch stays set: a clear that failed, or someone else's
         // switch) the screen stays single; the policy's log says so, and the HUD follows the engine's view sizes.
         FollowShown(shown);
+        // Player 1's camera fills its view while two or more views fill the window, and is held to 16:9 again once the
+        // screen is one view (views/main_camera_shape.h). The letterbox patch's own want is part of it: the patch is lifted
+        // on the leave's tick, while the engine's list can still hold the leaving player for a tick or two.
+        lss::views::main_camera_shape::Tick(CameraManagerOf(0),
+                                            columns.viewsWanted && columns_.count >= 2 && !singleView_.Single());
         // The maps every module that runs per column reads: the HUD passes the HUD's (a seat's column on player 1's
         // picture listed as a mirror's: column_source::HudMap), the listeners the list's (a seat's own local player).
         lss::hud::overlay_pass::SetMap(columns_, lss::views::column_source::HudMap(columns_, shown));
