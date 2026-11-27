@@ -2176,6 +2176,11 @@ inline constexpr std::size_t    kSononFinisherNone       = 0;                   
 /// (research/RE-sonon-combo-steps.md 2.5). [CONFIRMED code + data]
 inline constexpr std::uint32_t  kBattleCompOpenCancels   = 0x5F0;
 inline constexpr std::uint8_t   kCancelAny               = 0;
+/// The open classes after which the lunge may start his own combo again: any move (0), or the window his leaping slam
+/// opens at 0.589 s for his Synergy finisher (90; none of his other combo moves opens it), the game's own point for a move to
+/// follow the slam. [CONFIRMED data; that 90 opens as he lands ASSUMPTION]
+inline constexpr std::uint8_t   kCancelSlamFollowUp      = 90;
+inline constexpr std::array<std::uint8_t, 2> kSononOpenerAfter{kCancelAny, kCancelSlamFollowUp};
 /// BattlePlayerComp_SetNormalAttackOverrideCount (comp, digit, condition 0: always): the same entry in every battle
 /// component's vtable slot. The entry up to its first use of the digit.
 inline constexpr std::uint32_t  kBattleCompSetComboStepSlot = 0x430 / 8;
@@ -2189,10 +2194,10 @@ inline constexpr std::array<const wchar_t*, 3> kSononAerialChains{L"PC0006_00_CC
 /// The Synergy moves safe as his Triangle: each starts from idle, guard or an open cancel window on the ground and is
 /// refused in the air (the Triangle has no aerial case). Never his aerial plunge (no grounded animation: a stuck-action
 /// risk), a partner half (it starts Yuffie's half on her), his Synergy limit or his Sacrifice (research/RE-sonon-build-
-/// facts.md F). Options: his thrown attack (the default; a ranged move, so not in the combo), the leaping slam, his half
+/// facts.md F). Options: the leaping slam (the default), his thrown attack (a ranged move, so not in the combo), his half
 /// of the Synergy Triangle (ATB 10), the counter after Yuffie's just guard (his innate ability's strike at no ATB; shows
-/// its name), the lunge. [CONFIRMED code + data; the counter's look ASSUMPTION]
-inline constexpr std::array<const wchar_t*, 5> kSononTriangleMoves{L"PC0006_00_CCAtk_NWe001", L"PC0006_00_CCAtk_We003",
+/// its name), the lunge. [CONFIRMED code + data]
+inline constexpr std::array<const wchar_t*, 5> kSononTriangleMoves{L"PC0006_00_CCAtk_We003", L"PC0006_00_CCAtk_NWe001",
                                                                    L"PC0006_00_SPCCAtk001_S", L"PC0006_00_JGCC001",
                                                                    L"PC0006_00_CCAtk001"};
 /// AEndCharacter: the PLAYER controller slot (the reconcile lets it win), the field AI, the actor-mode object

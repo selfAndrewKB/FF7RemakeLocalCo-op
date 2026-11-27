@@ -97,12 +97,13 @@ struct Wanted
     std::uint8_t  followUpDigit = 0, finisherDigit = 0;
 };
 
-/// The step a press starts next in his own combo: the chain the staffs' first step names, and the digit the next-step
-/// setter gives it (0: no call).
+/// The step a press starts next in his own combo: the chain the staffs' first step names, the digit the next-step
+/// setter gives it (0: no call), and why the opener may start (for the log; empty otherwise).
 struct Step
 {
-    std::uint64_t first = 0;
-    std::uint8_t  digit = 0;
+    std::uint64_t  first = 0;
+    std::uint8_t   digit = 0;
+    const wchar_t* why   = L"";
 };
 
 std::uint64_t g_ownSecondName = 0;  // game thread
@@ -141,6 +142,16 @@ bool                       g_in        = false;  // at least one row holds the m
 std::uint64_t              g_lastMove  = 0;      // Sonon's running ability last followed while the rows are in
 std::uint8_t               g_lastDigit = 0;      // and the next-step digit it was followed with
 std::uint64_t              g_lastFirst = 0;      // the chain the next press started last (logged when it changes)
+const wchar_t*             g_lastWhy   = L"";    // and why the opener could start (one of OwnStep's literals)
+
+/// The moves followed so far forgotten: the next move is followed afresh once a row is in again.
+void ForgetMoves() noexcept
+{
+    g_lastMove  = 0;
+    g_lastDigit = 0;
+    g_lastFirst = 0;
+    g_lastWhy   = L"";
+}
 bool                       g_namesSaid = false;  // a missing name was logged
 unsigned                   g_ticks     = 0;
 Wanted                     g_lastWanted;         // the last tick's values with every name known
@@ -204,9 +215,9 @@ bool NamesKnown(Wanted& wanted) noexcept
 }
 
 /// His own combo's next step while `running` runs: after the opener its follow-up, after his first step or the follow-up
-/// his second (by the name rule), after his second the finisher; otherwise the combo's start, the opener only once the
-/// running move admits any move (its class is open from his other moves' first frames). After the finisher the start
-/// takes digit 1, as the count would name his second step.
+/// his second (by the name rule), after his second the finisher; otherwise the combo's start, the opener only while
+/// nothing runs, the running move admits any move, or the slam's follow-up window is open (its class is open from his
+/// other moves' first frames). After the finisher the start takes digit 1, as the count would name his second step.
 Step OwnStep(const Wanted& wanted, const void* sonon, std::uint64_t running) noexcept
 {
     if (wanted.opener != 0 && running == wanted.opener)
@@ -222,8 +233,20 @@ Step OwnStep(const Wanted& wanted, const void* sonon, std::uint64_t running) noe
         return {wanted.finisher, wanted.finisherDigit};
     }
     const std::uint8_t digit = wanted.finisher != 0 && running == wanted.finisher ? facts::kComboStepFirst : std::uint8_t{0};
-    const bool opens = wanted.opener != 0 && (running == 0 || players::actor_fields::AnyMoveMayCancel(sonon));
-    return {opens ? wanted.opener : wanted.ownFirst, digit};
+    if (wanted.opener == 0)
+    {
+        return {wanted.ownFirst, digit};
+    }
+    if (running == 0)
+    {
+        return {wanted.opener, digit, L"nothing runs"};
+    }
+    const auto held = players::actor_fields::OpenCancelHeld(sonon, facts::kSononOpenerAfter);
+    if (!held)
+    {
+        return {wanted.ownFirst, digit};
+    }
+    return {wanted.opener, digit, *held == facts::kCancelAny ? L"the running move admits any move" : L"the slam has landed"};
 }
 
 /// The table in slot `slot` now (null when empty or unread).
@@ -414,10 +437,8 @@ void ReleaseAll(const wchar_t* why) noexcept
     {
         Release(staff);
     }
-    g_in        = false;
-    g_lastMove  = 0;
-    g_lastDigit = 0;
-    g_lastFirst = 0;
+    g_in = false;
+    ForgetMoves();
     platform::Log(L"sonon moves: his staffs' rows are the game's again ({})", why);
 }
 
@@ -484,9 +505,7 @@ void KeepIn(const Wanted& wanted) noexcept
     }
     if (!anyIn)
     {
-        g_lastMove  = 0;  // the next move is followed afresh once a row is in again
-        g_lastDigit = 0;
-        g_lastFirst = 0;
+        ForgetMoves();
     }
     g_in = anyIn;
 }
@@ -503,7 +522,8 @@ bool SetNextStep(void* sonon, std::uint8_t digit) noexcept
 }
 
 /// While the rows are in, at each move Sonon starts (or a pick changed mid-move): the next step's digit for the setter
-/// (a digit set for this move and now dropped is cleared with 0), and the move and the next press's chain for the log.
+/// (a digit set for this move and now dropped is cleared with 0), and the move, the next press's chain and why the
+/// opener may start, for the log.
 void FollowMove(void* sonon, std::uint64_t running, const Step& step) noexcept
 {
     if (running != g_lastMove || step.digit != g_lastDigit)
@@ -531,10 +551,12 @@ void FollowMove(void* sonon, std::uint64_t running, const Step& step) noexcept
             platform::LogDebug(L"sonon moves: Sonon starts {}", platform::NameOrBits(running));
         }
     }
-    if (step.first != g_lastFirst)
+    if (step.first != g_lastFirst || step.why != g_lastWhy)
     {
         g_lastFirst = step.first;
-        platform::LogDebug(L"sonon moves: the next press takes the chain at {}", platform::NameOrBits(step.first));
+        g_lastWhy   = step.why;
+        platform::LogDebug(L"sonon moves: the next press takes the chain at {}{}{}", platform::NameOrBits(step.first),
+                           *step.why != L'\0' ? L": " : L"", step.why);
     }
 }
 

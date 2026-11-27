@@ -14,6 +14,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <span>
 
 namespace lss::players::actor_fields {
 
@@ -31,22 +33,32 @@ inline std::uint64_t RunningAbility(const void* character) noexcept
     return comp != nullptr && platform::Read(comp + facts::kBattleCompRunningAbility, name) ? name : 0;
 }
 
-/// The running ability's cancel windows admit any move now (one that opened holds the class that admits all); false
-/// with no component, no window open or a fault.
-inline bool AnyMoveMayCancel(const void* character) noexcept
+/// The first of `wanted` (in its order) that the running ability's opened cancel windows hold now; none with no
+/// component, no window open or a fault.
+inline std::optional<std::uint8_t> OpenCancelHeld(const void* character, std::span<const std::uint8_t> wanted) noexcept
 {
     constexpr std::size_t kRead = 64;  // far more classes than one animation opens
     platform::GameArray   open;
     const auto*           comp = BattleComponent(character);
     if (comp == nullptr || !platform::Read(comp + facts::kBattleCompOpenCancels, open) || open.data == nullptr || open.num <= 0)
     {
-        return false;
+        return std::nullopt;
     }
     std::array<std::uint8_t, kRead> classes{};
     const std::size_t               count = std::min(static_cast<std::size_t>(open.num), kRead);
-    return platform::CopyGuarded(classes.data(), open.data, count) &&
-           std::find(classes.begin(), classes.begin() + static_cast<std::ptrdiff_t>(count), facts::kCancelAny) !=
-               classes.begin() + static_cast<std::ptrdiff_t>(count);
+    if (!platform::CopyGuarded(classes.data(), open.data, count))
+    {
+        return std::nullopt;
+    }
+    const auto held = std::span(classes).first(count);
+    for (const std::uint8_t cls : wanted)
+    {
+        if (std::find(held.begin(), held.end(), cls) != held.end())
+        {
+            return cls;
+        }
+    }
+    return std::nullopt;
 }
 
 /// A character's field action component, or null.
