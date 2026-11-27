@@ -3,10 +3,12 @@
 #include "control/registry.h"
 #include "engine_facts.h"
 #include "platform/call_redirect.h"
+#include "platform/entry_redirect.h"
 #include "platform/game_thread.h"
 #include "platform/guarded.h"
 #include "platform/image.h"
 #include "platform/log.h"
+#include "platform/name_text.h"
 #include "platform/verified_code.h"
 #include "platform/vtable_entry.h"
 #include "players/party_member.h"
@@ -16,6 +18,7 @@
 
 #include <array>
 #include <cstdint>
+#include <span>
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -32,22 +35,25 @@ using PassiveAtbFn = void (*)(void* component, float deltaTime);
 using UcpcFlagFn   = char (*)(void* component, std::int64_t a2, std::int64_t a3);
 using StaggerFn    = char (*)(float* burst, void* attacker, void* hit);
 using SteerFn      = char (*)(void* component, float deltaTime);
+using StartFn      = bool (*)(void* component, std::uint64_t ability, const void* row, std::uint32_t flags, std::uint64_t a5);
 
 std::array<platform::VTableEntry, facts::kBattleCompVTables.size()> g_passiveSlots;
 std::array<platform::VTableEntry, facts::kBattleCompVTables.size()> g_flagSlots;
 platform::CallRedirect                                             g_staggerCall;
 platform::CallRedirect                                             g_steerCall;
+platform::EntryRedirect                                            g_startEntry;
 PassiveAtbFn                                                       g_passive = nullptr;
 UcpcFlagFn                                                         g_flag    = nullptr;
 
 // Game thread.
 std::array<void*, players::scopes::kMaxPlayers> g_components{};  // each seat's member's battle component this tick; [0] unused
 bool   g_enabled   = true;
-constexpr int kLevers = 4;  // the passive ATB tick, the ability flag, the stagger hit, the turn during a roll
+constexpr int kLevers = 5;  // the passive ATB tick, the ability flag, the stagger hit, the turn during a roll, the ability start
 std::uint32_t g_offThread[kLevers]{};
 bool          g_offThreadLogged[kLevers]{};
 bool          g_appliedLogged[kLevers]{};
 std::array<bool, players::scopes::kMaxPlayers> g_turnOpen{};  // per seat: its member's turn window was open last call
+bool g_viewsMissingLogged = false;  // a start without the seat's camera contexts was logged
 
 /// The seat whose member's battle component this is (0 none).
 int SeatOfComponent(const void* component) noexcept
@@ -133,6 +139,67 @@ char Stagger(float* burst, void* attacker, void* hit)
     return original(burst, attacker, hit);
 }
 
+/// An ability start: a seat's member's runs in that seat's Primary, Operator and Leader scopes, so its abilities count as
+/// the player's (each opened alone, as one Scope stops at the first context already open). The Leader scope only with
+/// the seat's camera contexts in: without them the start's turn to the target would turn player 1's camera. A start for
+/// a character no seat holds (or a member handed to its AI), nested inside a seat's open scope (the Synergy partner's
+/// half), runs with player 1's contexts back. Off the game thread the game's call runs unchanged. Each start of a
+/// seat's member is logged with whether the game marked it the player's (Debug: one line per ability).
+bool StartAbility(void* component, std::uint64_t ability, const void* row, std::uint32_t flags, std::uint64_t a5)
+{
+    const auto original = reinterpret_cast<StartFn>(g_startEntry.Original());
+    const int  seat     = SeatOfComponent(component);
+    if (Scoped(seat, 4, L"the ability start"))
+    {
+        {
+            const players::scopes::Scope primary(seat, players::scopes::Primary);
+            const players::scopes::Scope operatorScope(seat, players::scopes::Operator);
+            if (players::scopes::Holds(seat, players::scopes::Primary | players::scopes::Operator))
+            {
+                const players::scopes::Scope leader(seat, players::scopes::Leader);
+                const bool                   started = original(component, ability, row, flags, a5);
+                std::uint64_t                marks   = 0;
+                Read(static_cast<const std::uint8_t*>(component) + facts::kBattleCompFlags, marks);
+                platform::LogDebug(L"member rates: {}'s member starts {} (flags {:#x}){}", players::SeatName(seat),
+                                   platform::NameOrBits(ability), flags,
+                                   !started                                              ? L": refused"
+                                   : (marks & facts::kBattleCompFlagPlayerAbility) != 0 ? L": the player's"
+                                                                                         : L": NOT marked the player's");
+                return started;
+            }
+        }
+        if (!g_viewsMissingLogged)
+        {
+            g_viewsMissingLogged = true;
+            platform::LogWarning(L"member rates: {}'s camera is not bound at an ability start; its starts keep the AI's rate "
+                                 L"rather than turn player 1's camera",
+                                 players::SeatName(seat));
+        }
+        platform::LogDebug(L"member rates: {}'s member starts {} as an AI ally (its camera is not bound)", players::SeatName(seat),
+                           platform::NameOrBits(ability));
+    }
+    constexpr unsigned kViews = players::scopes::Primary | players::scopes::Operator | players::scopes::Leader;
+    int                open   = seat == 0 && g_enabled && platform::OnGameThread() ? players::scopes::OpenPlayer(kViews) : 0;
+    if (open != 0 && players::scopes::OpenPlayerCount(kViews) > 1)
+    {
+        // Two players' scopes nest here: pausing the outer one would write its values over the inner one's.
+        platform::LogWarning(L"member rates: {} starts nested in two players' scopes for a character no player holds; it runs "
+                             L"in them unchanged",
+                             platform::NameOrBits(ability));
+        open = 0;
+    }
+    const players::scopes::Pause pause(open, kViews);
+    if (pause.Paused())
+    {
+        std::uint8_t type = 0;
+        const bool   read = Read(static_cast<const std::uint8_t*>(component) + facts::kBattleCompPlayerType, type);
+        platform::LogDebug(L"member rates: {} starts nested in {}'s scope for character type {}, which no player holds; it runs as "
+                           L"player 1's",
+                           platform::NameOrBits(ability), players::SeatName(open), read ? std::to_wstring(type) : std::wstring(L"?"));
+    }
+    return original(component, ability, row, flags, a5);
+}
+
 /// The turn during an action: a seat's member turns by that player's stick in that player's camera; the window's
 /// opening is logged once per window (an event: Debug).
 char Steer(void* component, float deltaTime)
@@ -199,6 +266,15 @@ bool Install(const platform::GameImage& image) noexcept
     {
         platform::Log(L"member rates: the turn during a roll is not what the research read; the further players' rolls keep turning by player 1's stick");
     }
+    // The ability start stands alone too: if its check fails, the further players' later combo steps, Triangle and
+    // commands keep the AI's ATB rate per hit.
+    const auto start = platform::FindFunction(image, facts::kBattleStartAbility);
+    if (!start || !g_startEntry.Install(*start, std::span(facts::kBattleStartAbilityEntry.data(), facts::kBattleStartAbilityFirstBytes),
+                                        reinterpret_cast<std::uintptr_t>(&StartAbility)))
+    {
+        platform::Log(L"member rates: the ability start is not what the research read; the further players' abilities started "
+                      L"outside their own input keep the AI's rate per hit");
+    }
     bool installed = g_staggerCall.Install(*site, *stagger, reinterpret_cast<std::uintptr_t>(&Stagger));
     for (std::size_t i = 0; installed && i < facts::kBattleCompVTables.size(); ++i)
     {
@@ -231,7 +307,8 @@ bool Install(const platform::GameImage& image) noexcept
                            return control::Outcome{};
                        },
                        .get = [] { return control::Value{g_enabled}; }});
-    platform::Log(L"member rates: installed; each further player's member's ATB, ability flag and staggers run as the player's{}",
+    platform::Log(L"member rates: installed; each further player's member's ATB, ability flag{} and staggers run as the player's{}",
+                  g_startEntry.IsInstalled() ? L", ability starts" : L"",
                   g_steerCall.IsInstalled() ? L", its turn during a roll by the player's own stick and camera" : L"");
     return true;
 }
@@ -248,6 +325,7 @@ void Remove() noexcept
     }
     g_staggerCall.Restore();
     g_steerCall.Restore();
+    g_startEntry.Restore();
 }
 
 void Tick() noexcept

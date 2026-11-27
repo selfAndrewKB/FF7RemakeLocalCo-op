@@ -281,19 +281,51 @@ bool FocusPathSet(int player) noexcept
     return count > 0;
 }
 
+namespace {
+
+/// One of `player`'s `which` contexts is open now.
+bool AnyOpen(int player, unsigned which) noexcept
+{
+    const Player& p = g_players[player];
+    return ((which & Primary) != 0 && p.primary.IsOpen()) || ((which & Operator) != 0 && p.cameraOperator.IsOpen()) ||
+           ((which & Leader) != 0 && p.leader.IsOpen()) || ((which & UiSlot) != 0 && p.uiSlot.IsOpen()) ||
+           ((which & Focus) != 0 && p.focus.IsOpen()) || ((which & Latches) != 0 && p.latches.IsOpen());
+}
+
+}  // namespace
+
 int OpenPlayer(unsigned which) noexcept
 {
     for (int player = 1; player < kMaxPlayers; ++player)
     {
-        const Player& p = g_players[player];
-        if (((which & Primary) != 0 && p.primary.IsOpen()) || ((which & Operator) != 0 && p.cameraOperator.IsOpen()) ||
-            ((which & Leader) != 0 && p.leader.IsOpen()) || ((which & UiSlot) != 0 && p.uiSlot.IsOpen()) ||
-            ((which & Focus) != 0 && p.focus.IsOpen()) || ((which & Latches) != 0 && p.latches.IsOpen()))
+        if (AnyOpen(player, which))
         {
             return player;
         }
     }
     return 0;
+}
+
+int OpenPlayerCount(unsigned which) noexcept
+{
+    int count = 0;
+    for (int player = 1; player < kMaxPlayers; ++player)
+    {
+        count += AnyOpen(player, which) ? 1 : 0;
+    }
+    return count;
+}
+
+bool Holds(int player, unsigned which) noexcept
+{
+    if (!ValidPlayer(player))
+    {
+        return false;
+    }
+    const Player& p = g_players[player];
+    return ((which & Primary) == 0 || p.primary.IsOpen()) && ((which & Operator) == 0 || p.cameraOperator.IsOpen()) &&
+           ((which & Leader) == 0 || p.leader.IsOpen()) && ((which & UiSlot) == 0 || p.uiSlot.IsOpen()) &&
+           ((which & Focus) == 0 || p.focus.IsOpen()) && ((which & Latches) == 0 || p.latches.IsOpen());
 }
 
 Scope::Scope(int player, unsigned which) noexcept : player_(player)
@@ -364,24 +396,54 @@ Scope::~Scope()
     }
 }
 
-LeaderPause::LeaderPause(int player) noexcept : player_(player)
+Pause::Pause(int player, unsigned which) noexcept : player_(player)
 {
-    if (ValidPlayer(player) && g_players[player].leader.IsOpen())
+    if (!ValidPlayer(player))
     {
-        if (g_players[player].leader.Close() != 0)  // the game's (player 1's) leader bytes back
+        return;
+    }
+    Player& p = g_players[player];
+    // Closed in the reverse of a Scope's opening order, written in again in that order.
+    const struct
+    {
+        unsigned       bit;
+        ByteContext*   context;
+        const wchar_t* name;
+    } table[] = {{Leader, &p.leader, L"leader"}, {Operator, &p.cameraOperator, L"operator"}, {Primary, &p.primary, L"primary"}};
+    for (const auto& entry : table)
+    {
+        if ((which & entry.bit) == 0 || !entry.context->IsOpen())
         {
-            platform::LogDebug(L"scopes: the game wrote the leader slot inside player {}'s call before a pause; player 1's put back",
-                               player + 1);
+            continue;
         }
-        paused_ = true;
+        if (entry.context->Close() != 0)  // the game's (player 1's) bytes back
+        {
+            platform::LogDebug(L"scopes: the game wrote the {} slot inside player {}'s call before a pause; player 1's put back",
+                               entry.name, player + 1);
+        }
+        paused_ |= entry.bit;
     }
 }
 
-LeaderPause::~LeaderPause()
+Pause::~Pause()
 {
-    if (paused_ && !g_players[player_].leader.Open())
+    if (paused_ == 0)
     {
-        platform::LogWarning(L"scopes: player {}'s leader could not be written in again after a pause", player_ + 1);
+        return;
+    }
+    Player& p = g_players[player_];
+    const struct
+    {
+        unsigned       bit;
+        ByteContext*   context;
+        const wchar_t* name;
+    } table[] = {{Primary, &p.primary, L"primary"}, {Operator, &p.cameraOperator, L"operator"}, {Leader, &p.leader, L"leader"}};
+    for (const auto& entry : table)
+    {
+        if ((paused_ & entry.bit) != 0 && !entry.context->Open())
+        {
+            platform::LogWarning(L"scopes: player {}'s {} could not be written in again after a pause", player_ + 1, entry.name);
+        }
     }
 }
 

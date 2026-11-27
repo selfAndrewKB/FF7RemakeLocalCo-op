@@ -1487,6 +1487,21 @@ inline constexpr platform::FunctionFact kBattleCompTickPassiveAtb{L"BattlePlayer
 /// BattlePlayerComp_Vt748_SetUCPCAbilityFlag(comp, a2, a3): bit 29 of comp+0x168 for the leader's abilities.
 inline constexpr platform::FunctionFact kBattleCompSetUcpcFlag{L"BattlePlayerComp_Vt748_SetUCPCAbilityFlag", 0x1408A3950,
                                                                kBattleCompSetUcpcFlagEntry};
+/// BattlePlayerComp_StartAbility_Vt1C0(comp, FName ability, row, u32 flags, u64 a5) -> bool: every ability start, from
+/// every caller (the player components' start slot, the normal attack's two calls, the AI's start by name, the approach
+/// start, the command start). Its leader test sets bit 29 of comp+0x168 ("the player's ability"), which every hit copies
+/// and which scales the hit's ATB (the AI's coefficient without it), the enemy's damage event and the enemy's scripted
+/// HP floor. Inside a seat's Primary, Operator and Leader scopes its other leader reads also answer as for player 1 in
+/// single player (the cast effect, facing, the look-at reset, the camera's turn to the target in that seat's view, the
+/// battle count logs, a summon's place); a Synergy partner's start runs nested inside it
+/// (research/RE-ucpc-start.md 1, 3, 4). The first instruction `mov [rsp+10h], rdx` (5 bytes, one block, no branch
+/// inside). [CONFIRMED code]
+inline constexpr std::array<std::uint8_t, 16> kBattleStartAbilityEntry{
+    0x48, 0x89, 0x54, 0x24, 0x10, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC, 0x24, 0xB0, 0xFD};
+inline constexpr std::size_t kBattleStartAbilityFirstBytes = 5;
+inline constexpr std::uint64_t kBattleCompFlagPlayerAbility = 1ull << 29;  // in kBattleCompFlags: "the player's ability"
+inline constexpr platform::FunctionFact kBattleStartAbility{L"BattlePlayerComp_StartAbility_Vt1C0", 0x140971D30,
+                                                            kBattleStartAbilityEntry};
 /// BattleBurst_OnHit_AddBP_StaggerRewards(burst, attackerChar, hit): the stagger gauge (half for a non-leader's
 /// normal attacks) and the stagger rewards (the leader's or an ability's).
 inline constexpr platform::FunctionFact kBattleStaggerRewards{L"BattleBurst_OnHit_AddBP_StaggerRewards", 0x140966EE0,

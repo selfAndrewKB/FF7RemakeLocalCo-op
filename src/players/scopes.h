@@ -64,6 +64,10 @@ void* PlayerOneCommandController() noexcept;
 bool FocusPathSet(int player) noexcept;
 /// The player one of whose `which` contexts is open now (a Scope of theirs is running the game's code), else 0.
 int OpenPlayer(unsigned which) noexcept;
+/// Every one of `player`'s `which` contexts is open now (opened by this call's Scope or an outer one).
+bool Holds(int player, unsigned which) noexcept;
+/// How many players have one of their `which` contexts open now.
+int OpenPlayerCount(unsigned which) noexcept;
 
 class Scope
 {
@@ -81,22 +85,30 @@ private:
     bool     held_   = false;
 };
 
-/// The game's own leader (player 1's) back in the slot for its lifetime, inside an open Scope of `player`'s that holds
-/// Leader; nothing otherwise. For one game call that must not take the player's member as the party leader (the
-/// action start's global locks: world/traversal_action.h). Game thread; the Scope's leader is written in again after.
-class LeaderPause
+/// The game's own values (player 1's) back in `which` of `player`'s contexts (Primary, Operator, Leader) for its
+/// lifetime, for each of them an open Scope of that player's holds; nothing for the others. For one game call that must
+/// answer for player 1 inside a player's scope. Game thread; the player's values are written in again after.
+class Pause
 {
 public:
-    explicit LeaderPause(int player) noexcept;
-    ~LeaderPause();
-    LeaderPause(const LeaderPause&)            = delete;
-    LeaderPause& operator=(const LeaderPause&) = delete;
+    Pause(int player, unsigned which) noexcept;
+    ~Pause();
+    Pause(const Pause&)            = delete;
+    Pause& operator=(const Pause&) = delete;
 
-    bool Paused() const noexcept { return paused_; }
+    bool Paused() const noexcept { return paused_ != 0; }
 
 private:
-    int  player_ = 0;
-    bool paused_ = false;
+    int      player_ = 0;
+    unsigned paused_ = 0;
+};
+
+/// The game's own leader (player 1's) back in the slot: a Pause of Leader alone. For a game call that must not take the
+/// player's member as the party leader (the action start's global locks: world/traversal_action.h).
+class LeaderPause : public Pause
+{
+public:
+    explicit LeaderPause(int player) noexcept : Pause(player, Leader) {}
 };
 
 }  // namespace lss::players::scopes
