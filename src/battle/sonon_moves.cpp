@@ -172,6 +172,12 @@ bool NamesKnown(Wanted& wanted) noexcept
     return known;
 }
 
+/// A finisher is picked and his own second step is the move running: the finisher comes next.
+bool OwnSecondRuns(const Wanted& wanted, std::uint64_t running) noexcept
+{
+    return wanted.finisher != 0 && running == wanted.ownSecond;
+}
+
 /// The table in slot `slot` now (null when empty or unread).
 void* TableIn(std::size_t slot) noexcept
 {
@@ -383,7 +389,7 @@ Wanted KeepIn(std::uint64_t running) noexcept
     {
         return wanted;
     }
-    if (wanted.finisher != 0 && running == wanted.ownSecond)
+    if (OwnSecondRuns(wanted, running))
     {
         wanted.ground = wanted.finisher;
     }
@@ -456,24 +462,17 @@ void FollowMove(void* sonon, std::uint64_t running, const Wanted& wanted) noexce
     {
         return;
     }
-    std::uint8_t digit = 0;
-    if (wanted.finisher != 0 && running == wanted.ownSecond)
-    {
-        digit = wanted.finisherDigit;
-    }
-    else if (wanted.finisher != 0 && running == wanted.finisher)
-    {
-        digit = facts::kComboStepFirst;
-    }
-    if (digit == 0)
+    const bool toFinisher = OwnSecondRuns(wanted, running);
+    const bool finished   = wanted.finisher != 0 && running == wanted.finisher;
+    if (!toFinisher && !finished)
     {
         platform::LogDebug(L"sonon moves: Sonon starts {}", platform::NameOrBits(running));
         return;
     }
-    const bool set = SetNextStep(sonon, digit);
+    const bool set = SetNextStep(sonon, toFinisher ? wanted.finisherDigit : facts::kComboStepFirst);
     platform::LogDebug(L"sonon moves: Sonon starts {}; the next press {} {}", platform::NameOrBits(running),
                        set ? L"starts" : L"(the game's next-step setter is not the checked one, or faulted) would start",
-                       running == wanted.ownSecond ? g_finisher.options[wanted.finisherPick] : g_ground.options[wanted.groundPick]);
+                       toFinisher ? g_finisher.options[wanted.finisherPick] : g_ground.options[wanted.groundPick]);
 }
 
 std::wstring Word(const wchar_t* option)
