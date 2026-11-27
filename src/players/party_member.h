@@ -6,7 +6,8 @@
 // The first further player plays the member in the 2nd slot of the game's own party order: the row after the field
 // leader in the deployed formation (PartyManager+0x230..+0x232, the deployed types in ascending order, the order the
 // party panel shows and the battle switch cycles), stepping past player 1's character and the battle-support status
-// as that cycle does; the next player takes the next row. Each further player's place among those rows is its rank
+// as that cycle does (except in INTERmission, where the game counts a battle-support member, Sonon, as a party member);
+// the next player takes the next row. Each further player's place among those rows is its rank
 // (players/party_rank_rules.h): a join takes the lowest rank no other player holds, and a player window's arrows step it
 // (players/player_window). The game's order is the only other control: a story party change moves the rows and the
 // session follows it. The row's member is taken only while it is free the way the game
@@ -43,7 +44,8 @@ enum class Wait : std::uint8_t
     None,        // `member` is the one to take
     NoSlot,      // the formation has no row for this seat beyond player 1's
     Support,     // the rows beyond player 1's hold only battle-support members (PARTY_Battle_Support: guests the game
-                 // fights with and skips in its own switch cycle; Barret before the opening's switch tutorial ends)
+                 // fights with and skips in its own switch cycle; Barret before the opening's switch tutorial ends).
+                 // Not in INTERmission, where the game counts one as a party member
     NotLoaded,   // the row names a type with no actor
     Held,        // another controller holds the row's member (its PLAYER slot)
     Cinema,       // in a cutscene or an event (the cinema actor modes)
@@ -58,18 +60,23 @@ enum class Wait : std::uint8_t
                   // the lead rule would say (lead_keep_rules.h kSceneLeadIns, lead_gate.h)
     FieldAction,  // no player holds it and it is inside a field action (a ladder, a squeeze, a crawl, a step) its AI began:
                   // a take now would run the rest of the action as the player's and end it where it stands
+    Synergy,      // INTERmission's Sonon in Synergy (the game's Link Command): every Synergy action is a request to his
+                  // battle AI, which runs only while it possesses him (research/RE-sonon-synergy.md)
+    Sacrifice,    // Sonon with his battle AI while it has his Sacrifice in hand (asked or running): played through to its
+                  // heal, never cut (research/RE-sonon-ko.md). A Sonon a player holds is not handed for it
     NoFieldAi,    // its field AI has no state yet
     Unread,       // the party could not be read
 };
 
 /// The waits a seated member's own scripted hold makes: a cutscene mode, a script layer or kind, an animation, a
-/// guide lead, a kept move brought to its point, a scene lead-in. The session answers each with the game's own hand (the
-/// member to its AI, the seat and the player's view kept) and takes the member back when the hold ends. The rest (a
-/// push-button event, the game's leader handed) is the game's own hand of its leader, heard by party_events.
+/// guide lead, a kept move brought to its point, a scene lead-in, Synergy, a Sacrifice. The session answers each with
+/// the game's own hand (the member to its AI, the seat and the player's view kept) and takes the member back when the
+/// hold ends. The rest (a push-button event, the game's leader handed) is the game's own hand of its leader, heard by
+/// party_events.
 constexpr bool ScriptHold(Wait wait) noexcept
 {
     return wait == Wait::Cinema || wait == Wait::AiHeld || wait == Wait::Animation || wait == Wait::Guide || wait == Wait::AtMark ||
-           wait == Wait::SceneLeadIn;
+           wait == Wait::SceneLeadIn || wait == Wait::Synergy || wait == Wait::Sacrifice;
 }
 
 /// The holds a joining player takes the member through, as a seated player rides them: a guide, a kept move at its
@@ -122,7 +129,8 @@ Choice ChooseAt(int seat, int rank, void* playerOneController, void* taker, bool
 /// new row's. Game thread.
 int  Rank(int seat) noexcept;
 void SetRank(int seat, int rank) noexcept;
-/// How many ranks the party has now: the rows past the field leader that are neither battle support nor player 1's
+/// How many ranks the party has now: the rows past the field leader that are neither battle support (outside
+/// INTERmission) nor player 1's
 /// (player 1's counts while player 1 is away from the field leader, as Choose counts it). 0 when unread.
 int Ranks(void* playerOneController) noexcept;
 /// The character type each rank gives now (`out[r - 1]`, the field leader's for a rank whose row is player 1's, as Choose
@@ -152,9 +160,14 @@ bool IsFieldLeader(const void* character) noexcept;
 const wchar_t* WhyHeldByScript(void* member) noexcept;
 
 /// The field take test's wait for a `member` whoever holds it, the reason itself. None: free, or in battle unless a
-/// battle cutscene hands the leader (BattleSceneHolds). The session hands a ScriptHold wait's member to its AI keeping
-/// its seat, and takes it back at None.
+/// battle cutscene hands the leader (BattleSceneHolds), Synergy holds Sonon, or his AI has his Sacrifice in hand. The
+/// session hands a ScriptHold wait's member to its AI keeping its seat, and takes it back at None.
 Wait HoldWait(void* member) noexcept;
+
+/// In an INTERmission battle, once per tick: reads Synergy and Sonon's Sacrifice state for this tick's take tests, and
+/// logs them as they change. True when Synergy began or ended, or a Sacrifice began or ended, this tick (the session
+/// then follows its seats at once, not at its next periodic check). Game thread.
+bool TickSonon() noexcept;
 
 /// The character's field AI controller (facts::kCharacterFieldAi), or null. Any thread: one guarded read.
 std::uint8_t* FieldAiController(const void* member) noexcept;

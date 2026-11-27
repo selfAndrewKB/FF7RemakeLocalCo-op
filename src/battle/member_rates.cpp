@@ -9,6 +9,7 @@
 #include "platform/log.h"
 #include "platform/verified_code.h"
 #include "platform/vtable_entry.h"
+#include "players/party_member.h"
 #include "players/seat_camera.h"
 #include "players/scopes.h"
 #include "players/seats.h"
@@ -253,10 +254,13 @@ void Tick() noexcept
 {
     for (int seat = 1; seat <= players::kSeatsBuilt; ++seat)
     {
+        // A member handed to its AI (Synergy, a battle cutscene) is an AI ally for that time: the AI-ally rates, as in
+        // single player.
         void* member    = players::scopes::Member(seat);
         void* component = nullptr;
         g_components[static_cast<std::size_t>(seat)] =
-            member != nullptr && Read(static_cast<const std::uint8_t*>(member) + facts::kCharacterBattleComponent, component)
+            member != nullptr && !players::party_member::HandedToAi(member) &&
+                    Read(static_cast<const std::uint8_t*>(member) + facts::kCharacterBattleComponent, component)
                 ? component
                 : nullptr;
     }

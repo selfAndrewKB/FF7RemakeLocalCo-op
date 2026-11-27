@@ -30,6 +30,7 @@ using platform::ReadPointer;
 using GetPlayerActorFn = void* (*)(void* partyManager, std::uint8_t variant, std::uint8_t type, bool alternate);
 using ReconcileFn      = std::int64_t (*)(void* character800);
 using SetActorTypeFn   = void (*)(void* character800, std::uint8_t type);
+using LinkCommandFn    = std::uint8_t (*)();  // the game's char result: nonzero while Synergy is on
 
 constexpr std::int32_t  kRows             = 3;      // the deployed formation's rows
 constexpr std::uint8_t  kStatusSlots      = 8;      // the player types with a party status (EPlayerType below MAX)
@@ -38,8 +39,17 @@ constexpr std::size_t   kSeatSlots        = 3;      // player 1 and two further 
 GetPlayerActorFn g_getPlayerActor = nullptr;
 ReconcileFn      g_reconcile      = nullptr;
 SetActorTypeFn   g_setActorType   = nullptr;
+LinkCommandFn    g_linkCommand    = nullptr;  // null: Synergy reads off and no member is handed for it
 void**           g_partyManager   = nullptr;
 std::uint8_t**   g_data           = nullptr;
+const std::uint8_t* g_savePart    = nullptr;  // null: the main game's rule (battle support never plays)
+
+// Game thread: this tick's Synergy and Sacrifice readings (TickSonon; the take tests read them), the battle-scene bit
+// last read, and the save part last logged.
+bool         g_synergyOn       = false;
+std::uint8_t g_sacrificeState  = 0;
+bool         g_scriptDrives    = false;
+std::uint8_t g_savePartLogged  = 0xFF;
 
 /// The formation as the game keeps it, the field leader (the anchor), the statuses, and player 1's character.
 struct Party
@@ -95,8 +105,30 @@ bool IsPlayerOne(const Party& party, const void* actor) noexcept
     return actor != nullptr && (actor == party.leaderOne || actor == party.pawnOne);
 }
 
+/// The loaded save is in INTERmission, where the game counts a battle-support member as a party member (its party
+/// count, its command lists): there a further player takes one, as the game itself treats one. The change is logged.
+/// Game thread.
+bool SupportPlays() noexcept
+{
+    std::uint8_t part = 0;
+    if (g_savePart == nullptr || !Read(g_savePart, part))
+    {
+        return false;
+    }
+    if (part != g_savePartLogged)
+    {
+        g_savePartLogged = part;
+        platform::Log(L"party member: the loaded save is in {} (game part {}): {}",
+                      part == facts::kSavePartIntermission ? L"INTERmission" : L"the main game", part,
+                      part == facts::kSavePartIntermission ? L"a battle-support member is a row a further player plays, as the game counts it"
+                                                           : L"battle-support members wait, as the game's switch skips them");
+    }
+    return part == facts::kSavePartIntermission;
+}
+
 /// The rows a further player may play, by rank: the rows after the field leader's in the formation's order, wrapping,
-/// that are not battle support, and player 1's only while player 1 is away from the field leader (on another row's
+/// that are not battle support (outside INTERmission: SupportPlays), and player 1's only while player 1 is away from
+/// the field leader (on another row's
 /// member: a battle leader, a switch; that row still counts as its rank's, and the field leader's character, left by
 /// player 1, is played instead, while the field leader is a deployed member of the formation).
 struct FreeRows
@@ -114,6 +146,7 @@ FreeRows FreeRowsOf(const Party& party) noexcept
     const bool         fieldInFormation = party.fieldLeader < kStatusSlots && party.types[anchor] == party.fieldLeader &&
                                   party.statuses[party.fieldLeader] == facts::kStatusParty;
     const bool playerOneOut = fieldInFormation && !IsPlayerOne(party, ActorOfType(party, party.fieldLeader));
+    const bool supportPlays = SupportPlays();
     for (std::int32_t step = 1; step < kRows; ++step)
     {
         const std::int32_t ordinal = (anchor + step) % kRows;
@@ -122,7 +155,7 @@ FreeRows FreeRowsOf(const Party& party) noexcept
         {
             continue;
         }
-        if (party.statuses[type] == facts::kStatusBattleSupport)
+        if (party.statuses[type] == facts::kStatusBattleSupport && !supportPlays)
         {
             rows.support = true;
             continue;
@@ -152,6 +185,37 @@ std::array<int, kSeatSlots> g_rank{0, 1, 2};
 /// The talk that holds the field lock is player 1's own and leaves the party where it stands (SetTalkKept). Game thread.
 bool g_talkKept = false;
 
+/// Synergy is on (the game's own getter); false without it, and the last reading when it faults (one bad call must not
+/// move Sonon between his player and his AI).
+bool SynergyOn() noexcept
+{
+    std::uint8_t on = 0;
+    if (g_linkCommand == nullptr)
+    {
+        return false;
+    }
+    return platform::CallGuarded(g_linkCommand, on) ? on != 0 : g_synergyOn;
+}
+
+/// INTERmission's partner's actor (null outside INTERmission's party, or unread).
+void* SononActor() noexcept
+{
+    Party party;
+    return Read(g_partyManager, party.manager) && party.manager != nullptr ? ActorOfType(party, facts::kPlayerTypeSonon) : nullptr;
+}
+
+/// Sonon's battle AI controller (null without Sonon, or unread).
+const std::uint8_t* SononAi(const void* sonon) noexcept
+{
+    return sonon != nullptr ? static_cast<const std::uint8_t*>(actor_fields::BattleAi(sonon)) : nullptr;
+}
+
+/// A Sacrifice is asked for or running: from the request until its heal lands.
+bool SacrificeUnderway(std::uint8_t state) noexcept
+{
+    return state >= facts::kSacrificeAsked && state < facts::kSacrificeHealLanded;
+}
+
 /// The field take tests (research/RE-slot-member.md) with the hold rule of field_hold.h, as a wait reason; None when
 /// the member is free.
 Wait FieldWait(void* member) noexcept
@@ -163,6 +227,22 @@ Wait FieldWait(void* member) noexcept
     }
     if (mode == facts::kActorModeBattle)
     {
+        // Synergy runs every one of Sonon's actions as a request to his battle AI, which runs only while it possesses
+        // him: the game takes him for Synergy's length, as for a scripted moment (research/RE-sonon-synergy.md). A
+        // Sacrifice his AI has in hand is never cut (a cut can leave game over held off): a Sonon with his AI stays
+        // there until its heal lands. One a player holds is not handed for it; an item revives Yuffie.
+        // This tick's readings (TickSonon): the actor is looked up only while one of them stands.
+        if ((g_synergyOn || SacrificeUnderway(g_sacrificeState)) && member == SononActor())
+        {
+            if (g_synergyOn)
+            {
+                return Wait::Synergy;
+            }
+            if (HandedToAi(member))
+            {
+                return Wait::Sacrifice;
+            }
+        }
         // A level act's cutscene in a battle (a boss's phase change, the battle-win scene) hands every member with the
         // game's leader, as the field's scenes do; otherwise the battle AI never runs a player-held member (the cycle's
         // own tests are player 1's).
@@ -324,7 +404,74 @@ bool Install(const platform::GameImage& image) noexcept
     g_setActorType   = reinterpret_cast<SetActorTypeFn>(*setType);
     g_partyManager   = reinterpret_cast<void**>(party);
     g_data           = reinterpret_cast<std::uint8_t**>(data);
+    // INTERmission's partner: optional, the main game needs neither. Without them battle support waits everywhere and
+    // Synergy hands no member.
+    const auto link = platform::FindCallable(image, facts::kSononLinkCommandMode);
+    const auto part = image.Rebase(facts::kSavePartGlobal, sizeof(std::uint8_t));
+    g_linkCommand   = link ? reinterpret_cast<LinkCommandFn>(*link) : nullptr;
+    g_savePart      = part ? reinterpret_cast<const std::uint8_t*>(*part) : nullptr;
+    if (!link || !part)
+    {
+        platform::LogWarning(L"party member: INTERmission's partner is not as the research read it (the Synergy getter {}, the save "
+                             L"part byte {}); battle support waits and Synergy hands no member",
+                      link ? L"found" : L"MISSING", part ? L"found" : L"MISSING");
+    }
     return true;
+}
+
+bool TickSonon() noexcept
+{
+    if (!field_root::InBattle() || !SupportPlays())
+    {
+        if (g_synergyOn || g_sacrificeState != 0)
+        {
+            platform::LogDebug(L"Synergy and Sonon's Sacrifice state read off: the battle is over (Synergy was {}, the Sacrifice state {})",
+                               g_synergyOn ? L"on" : L"off", g_sacrificeState);
+        }
+        g_synergyOn      = false;
+        g_sacrificeState = 0;
+        g_scriptDrives   = false;
+        return false;
+    }
+    const bool on            = SynergyOn();
+    const bool synergyMoved  = on != g_synergyOn;
+    g_synergyOn              = on;
+    if (synergyMoved)
+    {
+        platform::Log(L"Synergy {} (the game's Link Command)", on ? L"on: Sonon's actions run through his battle AI" : L"off");
+    }
+    // Read only. A read that fails keeps the last state: one bad read must not end a Sacrifice's hold.
+    void* const         sonon       = SononActor();
+    const std::uint8_t* ai          = SononAi(sonon);
+    const bool          wasUnderway = SacrificeUnderway(g_sacrificeState);
+    std::uint8_t        state       = 0;
+    if (ai == nullptr || Read(ai + facts::kSononAiSacrificeState, state))
+    {
+        if (state != g_sacrificeState)
+        {
+            g_sacrificeState = state;
+            platform::Log(L"Sonon's Sacrifice state {} ({}); Sonon is {}", state,
+                          state == 0                              ? L"none"
+                          : state < facts::kSacrificeAbilityRuns  ? L"asked: Yuffie is down"
+                          : state == facts::kSacrificeAbilityRuns ? L"the ability runs"
+                          : state == facts::kSacrificeHpMoves     ? L"his HP moves to Yuffie, game over held off"
+                                                                  : L"the heal landed",
+                          sonon == nullptr    ? L"not in the party"
+                          : HandedToAi(sonon) ? L"with his AI (it plays the Sacrifice through)"
+                                              : L"held by a player (an item revives her)");
+        }
+    }
+    // A battle script driving him itself (no INTERmission script does: research/RE-sonon-scripted.md).
+    std::uint32_t mask    = 0;
+    const bool    drives  = ai != nullptr && Read(ai + facts::kBattleAiPauseMask, mask) && (mask & facts::kBattleAiPauseBattleScene) != 0;
+    if (drives != g_scriptDrives)
+    {
+        g_scriptDrives = drives;
+        platform::LogWarning(L"a battle script {} Sonon itself (his AI's battle-scene bit); Sonon is {}",
+                             drives ? L"drives" : L"no longer drives",
+                             sonon == nullptr ? L"not in the party" : HandedToAi(sonon) ? L"with his AI" : L"held by a player");
+    }
+    return synergyMoved || wasUnderway != SacrificeUnderway(g_sacrificeState);
 }
 
 Choice Choose(int seat, void* playerOneController, void* taker, bool log, std::uint8_t standIn) noexcept
@@ -537,6 +684,10 @@ const wchar_t* WhyHeldByScript(void* member) noexcept
                L"next setting";
     case Wait::SceneLeadIn:
         return L"on a scene lead-in (a run and a stand a scene opens on, excluded from the lead rule by name): its AI plays it through";
+    case Wait::Synergy:
+        return L"in Synergy with Yuffie: his battle AI runs every Synergy action";
+    case Wait::Sacrifice:
+        return L"in his Sacrifice for Yuffie: his battle AI plays it through to the heal";
     default:
         return nullptr;  // a push-button event or the game's leader handed is the game's own hand (party_events); the rest holds nothing
     }
@@ -766,6 +917,11 @@ const wchar_t* Describe(Wait wait) noexcept
                L"plays it through to the scene";
     case Wait::FieldAction:
         return L"its AI is inside a field action (a ladder, a squeeze, a crawl, a step); the take waits for its end";
+    case Wait::Synergy:
+        return L"Sonon is in Synergy with Yuffie: his battle AI runs every Synergy action until it ends";
+    case Wait::Sacrifice:
+        return L"Sonon's battle AI has his Sacrifice for Yuffie in hand: it plays it through to the heal (a cut can leave game over "
+               L"held off)";
     case Wait::NoFieldAi:
         return L"its field AI has no state yet";
     case Wait::Unread:

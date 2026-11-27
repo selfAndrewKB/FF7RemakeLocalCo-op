@@ -398,6 +398,9 @@ try
     // a reload, a leader change not heard). The leader change's own clear is the fast path.
     const std::uint8_t leaderType = party_member::GameLeaderType();
     const bool         home       = leaderType != facts::kPlayerTypeNone && leaderType == party_member::FieldLeaderType();
+    // Synergy's start or end, or a Sacrifice's, moves Sonon between his player and his battle AI this tick, not at the
+    // next periodic check: the actions Synergy starts with are requests to that AI.
+    const bool sononMoved = seatInstalled_ && party_member::TickSonon();
     for (int index = 1; index <= kSeatsBuilt; ++index)
     {
         if (home && seats_[index].standIn != facts::kPlayerTypeNone)
@@ -449,7 +452,7 @@ try
         else
         {
             TickOwnSwitch(seat);
-            if (ticks_ % kFollowSlotTicks == 0)
+            if (ticks_ % kFollowSlotTicks == 0 || sononMoved)
             {
                 FollowSlot(seat);
             }
@@ -1455,10 +1458,22 @@ try
         if (seat.holdHand)
         {
             // The hold's end decides: the member free again (the level's next setting, the scene's end), the game's
-            // leader with its player, and nothing else holding it.
-            if (party_member::HoldWait(member) == party_member::Wait::None)
+            // leader with its player, and nothing else holding it. In a battle another script hold straight after
+            // (Synergy ended by Yuffie's fall, her Sacrifice asked in the same call) keeps the hand and is named from here.
+            const party_member::Wait now = party_member::HoldWait(member);
+            if (now == party_member::Wait::None)
             {
                 ReturnFromHold(seat, member);
+            }
+            else if (now != seat.hold && party_member::ScriptHold(now) && party_member::ActorMode(member) == facts::kActorModeBattle)
+            {
+                platform::Log(L"{}'s member stays with its AI: {} ended, and now {}", seat.Name(), party_member::Describe(seat.hold),
+                              party_member::Describe(now));
+                if (party_member::GateWalk(seat.hold))
+                {
+                    lead_gate::Forget(member);  // the walk's judgment goes with its hold, as at a return
+                }
+                seat.hold = now;
             }
             return;
         }

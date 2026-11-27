@@ -2080,6 +2080,36 @@ inline constexpr std::uint32_t  kDataFieldLeaderType   = 0x5089B;
 inline constexpr std::uint32_t  kDataPlayerStatus      = 0x5089C;  // u8[8] by player type
 inline constexpr std::uint8_t   kStatusParty           = 1;
 inline constexpr std::uint8_t   kStatusBattleSupport   = 5;
+/// The game part the loaded save is in (u8: 0 the main game, 1 INTERmission; written by the title's part starts and the
+/// save load). In INTERmission the game counts a battle-support member as a party member in its party count and its
+/// command lists; only its leader switch still refuses one (research/RE-sonon.md). [CONFIRMED code]
+inline constexpr std::uintptr_t kSavePartGlobal        = 0x1457E973A;
+inline constexpr std::uint8_t   kSavePartIntermission  = 1;
+/// INTERmission's partner (EPlayerType::SONON), a battle-support member.
+inline constexpr std::uint8_t   kPlayerTypeSonon       = 6;
+/// Battle_IsSononLinkCommandMode() -> bool: Synergy (the game's Link Command) is on. The game's own getter: Sonon's actor,
+/// its battle AI (EndBattleAISononController at kCharacterBattleAI), that AI's blackboard flag; no controller or leader
+/// test. While it is on every Synergy action is a request to Sonon's battle AI, which runs only while it possesses him
+/// (research/RE-sonon-synergy.md). [CONFIRMED code]
+/// The entry up to its first call: `mov [rsp+8], rbx; push rdi; sub rsp, 20h`.
+inline constexpr std::array<std::uint8_t, 10> kSononLinkCommandModeEntry{0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20};
+inline constexpr platform::FunctionFact kSononLinkCommandMode{L"Battle_IsSononLinkCommandMode", 0x140951CB0,
+                                                              kSononLinkCommandModeEntry};
+/// EndBattleAISononController: the Sacrifice state (u8), read only. 1 is written when Yuffie falls without Reraise;
+/// his AI's tick, which runs only while that AI possesses him, takes 1-3 (waiting to land, then starting the ability,
+/// or back to 0 if she is up), 4 the ability runs, 5 his HP and ATB move to her with game over held off, 6 the heal
+/// landed and game over allowed again. A cut between 1 and 5 can leave game over held off (research/RE-sonon-ko.md
+/// §2.2-2.3). [CONFIRMED code]
+inline constexpr std::uint32_t  kSononAiSacrificeState   = 0x39F0;
+inline constexpr std::uint8_t   kSacrificeAsked          = 1;
+inline constexpr std::uint8_t   kSacrificeAbilityRuns    = 4;
+inline constexpr std::uint8_t   kSacrificeHpMoves        = 5;
+inline constexpr std::uint8_t   kSacrificeHealLanded     = 6;
+/// A battle AI controller's pause mask (u32) and its battle-scene bit: a battle script's SetAIPCControllerTick(false)
+/// sets it to drive the member itself (ForceAIPCUseAbility works only with it set). No INTERmission script does
+/// (research/RE-sonon-scripted.md); read only, for the log. [CONFIRMED code]
+inline constexpr std::uint32_t  kBattleAiPauseMask       = 0xB90;
+inline constexpr std::uint32_t  kBattleAiPauseBattleScene = 0x40;
 /// AEndCharacter: the PLAYER controller slot (the reconcile lets it win), the field AI, the actor-mode object
 /// (reached as char800+0xA00 by the game); on that object the actor type (EActorType, 0 PLAYER, 1 PARTY) and the
 /// actor mode (EActorMode: 1 FIELD, 3 FIELD_CINEMA, 4 CAUTION, 5 BATTLE, 7 CINEMA).
