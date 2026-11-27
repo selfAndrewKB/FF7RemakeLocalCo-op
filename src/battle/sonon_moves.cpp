@@ -33,7 +33,7 @@ using FreeFn        = void (*)(void* block);
 using SetComboStepFn = void (*)(void* component, std::uint8_t digit, std::uint8_t condition);
 
 constexpr std::size_t kStaffs      = facts::kSononWeapons.size();
-constexpr std::size_t kChoices     = 4;  // at most this many options per choice
+constexpr std::size_t kChoices     = 5;  // at most this many options per choice
 constexpr std::size_t kNamePrefix  = std::wstring_view(L"PC0006_00_").size();  // the console's words drop it
 constexpr unsigned    kRefindTicks = 60;  // rows that are in are looked up again this often (another table may cover them)
 
@@ -46,7 +46,7 @@ void* const* g_tables    = nullptr;  // the Equipment rows' three slots
 
 std::atomic<bool> g_on{true};  // the console's (any thread); the rows follow it on the game thread
 
-/// One of the console's choices (the ground combo, the finisher, the aerial combo, the Triangle move): its options
+/// One of the console's choices (the ground combo, its opener and finisher, the aerial combo, the Triangle move): its options
 /// (ability names, the first the default), the one picked (any thread), and the engine's names once found (game thread).
 struct Choice
 {
@@ -61,11 +61,13 @@ struct Choice
 };
 
 Choice g_ground{L"ground combo", facts::kSononGroundChains};
+Choice g_opener{L"opener", facts::kSononOpeners};
 Choice g_finisher{L"finisher", facts::kSononFinishers};
 Choice g_aerial{L"aerial combo", facts::kSononAerialChains};
 Choice g_triangle{L"Triangle", facts::kSononTriangleMoves};
-static_assert(facts::kSononGroundChains.size() <= kChoices && facts::kSononFinishers.size() <= kChoices &&
-              facts::kSononAerialChains.size() <= kChoices && facts::kSononTriangleMoves.size() <= kChoices);
+static_assert(facts::kSononGroundChains.size() <= kChoices && facts::kSononOpeners.size() <= kChoices &&
+              facts::kSononFinishers.size() <= kChoices && facts::kSononAerialChains.size() <= kChoices &&
+              facts::kSononTriangleMoves.size() <= kChoices);
 
 /// The step digit an ability name ends in (the next-step setter's argument), or 0 when it ends in none of 1-9.
 constexpr std::uint8_t StepDigit(std::wstring_view name) noexcept
@@ -80,21 +82,31 @@ static_assert([] {
             return false;
         }
     }
-    return true;
+    return StepDigit(facts::kSononOpenerFollowUp) != 0;
 }());
 
-/// This tick's picks (each read once from the console's), the mod's values for a row, and the names the finisher
-/// follows (0 while it is off: not his own two steps, or no finisher picked). `valid` false: a name is still missing.
+/// This tick's picks (each read once from the console's) and the mod's values for a row. His own combo's steps are 0
+/// unless the ground pick is his own combo; the opener's and the finisher's also while none is picked. `valid` false: a
+/// name is still missing.
 struct Wanted
 {
     bool          valid = false;
-    std::size_t   groundPick = 0, finisherPick = 0, aerialPick = 0, trianglePick = 0;
+    std::size_t   groundPick = 0, openerPick = 0, finisherPick = 0, aerialPick = 0, trianglePick = 0;
     std::uint64_t ground = 0, aerial = 0, triangle = 0;
-    std::uint64_t ownSecond = 0, finisher = 0;
-    std::uint8_t  finisherDigit = 0;
+    std::uint64_t ownFirst = 0, ownSecond = 0, opener = 0, followUp = 0, finisher = 0;
+    std::uint8_t  followUpDigit = 0, finisherDigit = 0;
+};
+
+/// The step a press starts next in his own combo: the chain the staffs' first step names, and the digit the next-step
+/// setter gives it (0: no call).
+struct Step
+{
+    std::uint64_t first = 0;
+    std::uint8_t  digit = 0;
 };
 
 std::uint64_t g_ownSecondName = 0;  // game thread
+std::uint64_t g_followUpName  = 0;  // game thread
 
 /// One staff's row: where the mod's values are in (null: the game's own) and the table slot it lives in, what the game
 /// had there, what the mod wrote, the mod's one-entry Triangle list (a block of the game's allocator; while the row is
@@ -127,7 +139,8 @@ struct Found
 std::array<Staff, kStaffs> g_staffs;
 bool                       g_in        = false;  // at least one row holds the mod's values
 std::uint64_t              g_lastMove  = 0;      // Sonon's running ability last followed while the rows are in
-std::uint64_t              g_lastFinisher = 0;   // and the finisher it was followed with
+std::uint8_t               g_lastDigit = 0;      // and the next-step digit it was followed with
+std::uint64_t              g_lastFirst = 0;      // the chain the next press started last (logged when it changes)
 bool                       g_namesSaid = false;  // a missing name was logged
 unsigned                   g_ticks     = 0;
 Wanted                     g_lastWanted;         // the last tick's values with every name known
@@ -137,6 +150,7 @@ Wanted                     g_lastWanted;         // the last tick's values with 
 bool NamesKnown(Wanted& wanted) noexcept
 {
     wanted.groundPick   = g_ground.Picked();
+    wanted.openerPick   = g_opener.Picked();
     wanted.finisherPick = g_finisher.Picked();
     wanted.aerialPick   = g_aerial.Picked();
     wanted.trianglePick = g_triangle.Picked();
@@ -144,13 +158,30 @@ bool NamesKnown(Wanted& wanted) noexcept
     wanted.aerial       = g_aerial.Name(wanted.aerialPick);
     wanted.triangle     = g_triangle.Name(wanted.trianglePick);
     bool known          = wanted.ground != 0 && wanted.aerial != 0 && wanted.triangle != 0;
-    // The finisher follows his own two steps only, and only when one is picked.
-    if (wanted.groundPick == facts::kSononGroundOwnSteps && wanted.finisherPick != facts::kSononFinisherNone)
+    // The opener and the finisher belong to his own combo only, and need the next-step setter.
+    if (wanted.groundPick == facts::kSononGroundOwnSteps)
     {
-        wanted.ownSecond     = platform::FindNameOnce(g_ownSecondName, facts::kSononOwnSecondStep);
-        wanted.finisher      = g_finisher.Name(wanted.finisherPick);
-        wanted.finisherDigit = StepDigit(g_finisher.options[wanted.finisherPick]);
-        known                = wanted.ownSecond != 0 && wanted.finisher != 0 && known;
+        wanted.ownFirst  = wanted.ground;
+        wanted.ownSecond = platform::FindNameOnce(g_ownSecondName, facts::kSononOwnSecondStep);
+        known            = wanted.ownSecond != 0 && known;
+        if (g_setStep == nullptr)
+        {
+            wanted.openerPick   = facts::kSononOpenerNone;
+            wanted.finisherPick = facts::kSononFinisherNone;
+        }
+        if (wanted.openerPick != facts::kSononOpenerNone)
+        {
+            wanted.opener        = g_opener.Name(wanted.openerPick);
+            wanted.followUp      = platform::FindNameOnce(g_followUpName, facts::kSononOpenerFollowUp);
+            wanted.followUpDigit = StepDigit(facts::kSononOpenerFollowUp);
+            known                = wanted.opener != 0 && wanted.followUp != 0 && known;
+        }
+        if (wanted.finisherPick != facts::kSononFinisherNone)
+        {
+            wanted.finisher      = g_finisher.Name(wanted.finisherPick);
+            wanted.finisherDigit = StepDigit(g_finisher.options[wanted.finisherPick]);
+            known                = wanted.finisher != 0 && known;
+        }
     }
     for (std::size_t i = 0; i < kStaffs; ++i)
     {
@@ -172,10 +203,27 @@ bool NamesKnown(Wanted& wanted) noexcept
     return known;
 }
 
-/// A finisher is picked and his own second step is the move running: the finisher comes next.
-bool OwnSecondRuns(const Wanted& wanted, std::uint64_t running) noexcept
+/// His own combo's next step while `running` runs: after the opener its follow-up, after his first step or the follow-up
+/// his second (by the name rule), after his second the finisher; otherwise the combo's start, the opener only once the
+/// running move admits any move (its class is open from his other moves' first frames). After the finisher the start
+/// takes digit 1, as the count would name his second step.
+Step OwnStep(const Wanted& wanted, const void* sonon, std::uint64_t running) noexcept
 {
-    return wanted.finisher != 0 && running == wanted.ownSecond;
+    if (wanted.opener != 0 && running == wanted.opener)
+    {
+        return {wanted.followUp, wanted.followUpDigit};
+    }
+    if (running == wanted.ownFirst || (wanted.followUp != 0 && running == wanted.followUp))
+    {
+        return {wanted.ownFirst, 0};
+    }
+    if (wanted.finisher != 0 && running == wanted.ownSecond)
+    {
+        return {wanted.finisher, wanted.finisherDigit};
+    }
+    const std::uint8_t digit = wanted.finisher != 0 && running == wanted.finisher ? facts::kComboStepFirst : std::uint8_t{0};
+    const bool opens = wanted.opener != 0 && (running == 0 || players::actor_fields::AnyMoveMayCancel(sonon));
+    return {opens ? wanted.opener : wanted.ownFirst, digit};
 }
 
 /// The table in slot `slot` now (null when empty or unread).
@@ -366,33 +414,34 @@ void ReleaseAll(const wchar_t* why) noexcept
     {
         Release(staff);
     }
-    g_in       = false;
-    g_lastMove = 0;
+    g_in        = false;
+    g_lastMove  = 0;
+    g_lastDigit = 0;
+    g_lastFirst = 0;
     platform::Log(L"sonon moves: his staffs' rows are the game's again ({})", why);
 }
 
-/// Each staff's row in, kept in, or followed to another table; the values follow the console's picks, and while his own
-/// second step runs (`running`) the first step names the finisher. Answers this tick's values.
-Wanted KeepIn(std::uint64_t running) noexcept
+/// This tick's values: the picks' names, or the last known ones while a picked name is still missing (`valid` false then).
+/// False: no values yet.
+bool Values(Wanted& wanted) noexcept
 {
-    Wanted wanted;
     if (NamesKnown(wanted))
     {
         g_lastWanted = wanted;
+        return true;
     }
-    else if (g_lastWanted.valid)
+    if (!g_lastWanted.valid)
     {
-        wanted       = g_lastWanted;  // a pick whose name is still missing: the rows keep the last values
-        wanted.valid = false;
+        return false;
     }
-    else
-    {
-        return wanted;
-    }
-    if (OwnSecondRuns(wanted, running))
-    {
-        wanted.ground = wanted.finisher;
-    }
+    wanted       = g_lastWanted;
+    wanted.valid = false;
+    return true;
+}
+
+/// Each staff's row in, kept in, or followed to another table, with this tick's values.
+void KeepIn(const Wanted& wanted) noexcept
+{
     const bool refind = g_ticks++ % kRefindTicks == 0;
     bool       anyIn  = false;
     for (Staff& staff : g_staffs)
@@ -425,16 +474,21 @@ Wanted KeepIn(std::uint64_t running) noexcept
     }
     if (anyIn && !g_in)
     {
-        platform::Log(L"sonon moves: a player holds Sonon: his staffs' ground combo starts {} (finisher {}), aerial {}, Triangle {}",
-                      g_ground.options[wanted.groundPick], g_finisher.options[wanted.finisherPick],
-                      g_aerial.options[wanted.aerialPick], g_triangle.options[wanted.trianglePick]);
+        const std::wstring own =
+            wanted.ownFirst != 0 ? std::format(L" (opener {}, finisher {})", g_opener.options[wanted.openerPick],
+                                               g_finisher.options[wanted.finisherPick])
+                                 : std::wstring{};
+        platform::Log(L"sonon moves: a player holds Sonon: his staffs' ground combo {}{}, aerial {}, Triangle {}",
+                      g_ground.options[wanted.groundPick], own, g_aerial.options[wanted.aerialPick],
+                      g_triangle.options[wanted.trianglePick]);
     }
     if (!anyIn)
     {
-        g_lastMove = 0;  // the next move is followed afresh once a row is in again
+        g_lastMove  = 0;  // the next move is followed afresh once a row is in again
+        g_lastDigit = 0;
+        g_lastFirst = 0;
     }
     g_in = anyIn;
-    return wanted;
 }
 
 /// The battle component's next-step setter (the game's own, condition 0: always) with `digit`, called only when the
@@ -448,31 +502,40 @@ bool SetNextStep(void* sonon, std::uint8_t digit) noexcept
            platform::CallGuarded(reinterpret_cast<SetComboStepFn>(slot), static_cast<void*>(comp), digit, std::uint8_t{0});
 }
 
-/// While the rows are in, at each move Sonon starts (or a finisher picked anew mid-move): the finisher's next step (its
-/// digit once his own second step has started; his first step's once the finisher has), and the move for the log.
-void FollowMove(void* sonon, std::uint64_t running, const Wanted& wanted) noexcept
+/// While the rows are in, at each move Sonon starts (or a pick changed mid-move): the next step's digit for the setter
+/// (a digit set for this move and now dropped is cleared with 0), and the move and the next press's chain for the log.
+void FollowMove(void* sonon, std::uint64_t running, const Step& step) noexcept
 {
-    if (running == g_lastMove && wanted.finisher == g_lastFinisher)
+    if (running != g_lastMove || step.digit != g_lastDigit)
     {
-        return;
+        const bool clear = running == g_lastMove && g_lastDigit != 0;
+        g_lastMove       = running;
+        g_lastDigit      = step.digit;
+        if (running != 0 && (step.digit != 0 || clear))
+        {
+            if (SetNextStep(sonon, step.digit))
+            {
+                platform::LogDebug(L"sonon moves: Sonon runs {}; next-step digit {}", platform::NameOrBits(running), step.digit);
+            }
+            else
+            {
+                // Without the digit the name rule would pick another step (a finisher's chain ends in the leap).
+                g_setStep = nullptr;
+                platform::LogWarning(L"sonon moves: Sonon runs {}; the game's next-step setter is not the checked one or "
+                                     L"faulted; his own combo runs without an opener or a finisher from now on",
+                                     platform::NameOrBits(running));
+            }
+        }
+        else if (running != 0)
+        {
+            platform::LogDebug(L"sonon moves: Sonon starts {}", platform::NameOrBits(running));
+        }
     }
-    g_lastMove     = running;
-    g_lastFinisher = wanted.finisher;
-    if (running == 0)
+    if (step.first != g_lastFirst)
     {
-        return;
+        g_lastFirst = step.first;
+        platform::LogDebug(L"sonon moves: the next press takes the chain at {}", platform::NameOrBits(step.first));
     }
-    const bool toFinisher = OwnSecondRuns(wanted, running);
-    const bool finished   = wanted.finisher != 0 && running == wanted.finisher;
-    if (!toFinisher && !finished)
-    {
-        platform::LogDebug(L"sonon moves: Sonon starts {}", platform::NameOrBits(running));
-        return;
-    }
-    const bool set = SetNextStep(sonon, toFinisher ? wanted.finisherDigit : facts::kComboStepFirst);
-    platform::LogDebug(L"sonon moves: Sonon starts {}; the next press {} {}", platform::NameOrBits(running),
-                       set ? L"starts" : L"(the game's next-step setter is not the checked one, or faulted) would start",
-                       toFinisher ? g_finisher.options[wanted.finisherPick] : g_ground.options[wanted.groundPick]);
 }
 
 std::wstring Word(const wchar_t* option)
@@ -518,9 +581,13 @@ void RegisterCommands()
                            return control::Outcome{true, on ? L"the picked moves while a player holds him" : L"his own moves"};
                        },
                        .get   = [] { return control::Value{g_on.load()}; }});
-    RegisterChoice(L"sonon.ground", g_ground, L"the first step of a player's Sonon's ground combo (the game chains the rest)");
+    RegisterChoice(L"sonon.ground", g_ground,
+                   L"a player's Sonon's ground combo: Atk001 his own combo (with sonon.opener and sonon.finisher), else the "
+                   L"first step of a chain the game runs");
+    RegisterChoice(L"sonon.opener", g_opener,
+                   L"the step before his own two (Atk001: none); only with sonon.ground Atk001");
     RegisterChoice(L"sonon.finisher", g_finisher,
-                   L"the third step after his own two (Atk001: none, his two steps loop); only with sonon.ground Atk001");
+                   L"the step after his own two (Atk001: none, the combo starts over); only with sonon.ground Atk001");
     RegisterChoice(L"sonon.aerial", g_aerial, L"the first step of a player's Sonon's aerial combo (the game chains the rest)");
     RegisterChoice(L"sonon.triangle", g_triangle, L"the Synergy move a player's Sonon starts with Triangle");
 }
@@ -542,8 +609,8 @@ bool Install(const platform::GameImage& image) noexcept
     const auto setStep = platform::FindCallable(image, facts::kSetComboStep);
     if (!setStep)
     {
-        platform::LogWarning(L"sonon moves: the battle component's next-step setter is not what the research read; no finisher "
-                             L"follows his own two steps");
+        platform::LogWarning(L"sonon moves: the battle component's next-step setter is not what the research read; his own "
+                             L"combo runs without an opener or a finisher");
     }
     g_findRow   = reinterpret_cast<FindRowFn>(*findRow);
     g_alloc     = reinterpret_cast<AllocFn>(*alloc);
@@ -552,8 +619,9 @@ bool Install(const platform::GameImage& image) noexcept
     g_tables    = reinterpret_cast<void* const*>(*tables);
     g_installed = true;
     RegisterCommands();
-    platform::Log(L"sonon moves: a player's Sonon in INTERmission: ground combo from {} (finisher {}), aerial from {}, Triangle {}",
-                  g_ground.options[0], g_finisher.options[0], g_aerial.options[0], g_triangle.options[0]);
+    platform::Log(L"sonon moves: a player's Sonon in INTERmission: ground combo {} (opener {}, finisher {}), aerial from {}, "
+                  L"Triangle {}",
+                  g_ground.options[0], g_opener.options[0], g_finisher.options[0], g_aerial.options[0], g_triangle.options[0]);
     return true;
 }
 
@@ -589,11 +657,22 @@ void Tick() noexcept
         ReleaseAll(L"switched off");
         return;
     }
+    Wanted wanted;
+    if (!Values(wanted))
+    {
+        return;
+    }
     const std::uint64_t running = players::actor_fields::RunningAbility(sonon);
-    const Wanted        wanted  = KeepIn(running);
+    Step                step{wanted.ground, 0};
+    if (wanted.ownFirst != 0)
+    {
+        step          = OwnStep(wanted, sonon, running);
+        wanted.ground = step.first;
+    }
+    KeepIn(wanted);
     if (g_in && wanted.valid)
     {
-        FollowMove(sonon, running, wanted);
+        FollowMove(sonon, running, step);
     }
 }
 

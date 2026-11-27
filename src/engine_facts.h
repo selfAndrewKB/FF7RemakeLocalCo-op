@@ -2145,26 +2145,37 @@ inline constexpr std::uint32_t  kEquipUniqueType         = 0x1B4;
 inline constexpr std::uint32_t  kEquipUniqueAbilities    = 0x1B8;
 inline constexpr std::uint8_t   kUniqueTypeAbility       = 0;
 /// Sonon's three staffs (Marshalist's, Indurate, Djinn), and the first steps of the combos a player's Sonon may use, each
-/// chained by the name rule above (research/RE-sonon-moveset.md). Ground: his own two steps (the finisher below may
-/// follow them), his Synergy answers (We001, We002 his dodge as a strike, We003 a leaping finisher), the Indurate Staff
-/// buff's chain (his own two steps and the same leaping finisher). Aerial: his Synergy answers (001 to 004, the last a
-/// plunge to the ground), the buff's three steps, his own two. The first of each is the default.
+/// chained by the name rule above (research/RE-sonon-moveset.md). Ground: his own combo (below), his Synergy answers
+/// (We001, We002 his dodge as a strike, We003 a leaping finisher), the Indurate Staff buff's chain (his own two steps and
+/// the same leaping finisher). Aerial: his Synergy answers (001 to 004, the last a plunge to the ground), the buff's three
+/// steps, his own two. The first of each is the default.
 inline constexpr std::array<const wchar_t*, 3> kSononWeapons{L"W_STK_0001", L"W_STK_0002", L"W_STK_0003"};
-inline constexpr std::array<const wchar_t*, 3> kSononGroundChains{L"PC0006_00_Atk001", L"PC0006_00_CCAtk_We001",
-                                                                  L"PC0006_00_Burst003_Atk001"};
-/// A third step after his own second (a four-hit flurry), in place of the leaping finisher no row of his own offers: once
-/// the second has started, the staffs' first step names the finisher and the battle component's next-step setter (the
-/// game's own, what its override-count notify calls; the digit replaces the name's last character, 0 none) gives it the
-/// finisher's own digit; once the finisher has started, the first step is his own again with digit 1, so the next press
-/// starts the chain over. The press is still the game's: its resolver, cancel windows and start. Options: the lunge
-/// (it starts where the buff chain's third step does), his dodge as a strike, or none (his own two steps loop); the
-/// Synergy opener is left out (its cancel class is open from the flurry's first frame, so mashing would cut the flurry)
-/// (research/RE-sonon-combo-steps.md). [CONFIRMED code + data]
+inline constexpr const wchar_t* kSononOwnFirstStep       = L"PC0006_00_Atk001";
 inline constexpr const wchar_t* kSononOwnSecondStep      = L"PC0006_00_Atk002";
-inline constexpr std::array<const wchar_t*, 3> kSononFinishers{L"PC0006_00_CCAtk_NWe001", L"PC0006_00_CCAtk_We002",
-                                                               L"PC0006_00_Atk001"};
-inline constexpr std::size_t    kSononGroundOwnSteps     = 0;                           // kSononGroundChains: his own two
-inline constexpr std::size_t    kSononFinisherNone       = kSononFinishers.size() - 1;  // kSononFinishers: none
+inline constexpr std::array<const wchar_t*, 3> kSononGroundChains{kSononOwnFirstStep, L"PC0006_00_CCAtk_We001",
+                                                                  L"PC0006_00_Burst003_Atk001"};
+inline constexpr std::size_t    kSononGroundOwnSteps     = 0;  // kSononGroundChains: his own combo
+/// His own combo, his own two steps (a strike, a four-hit flurry) with Synergy moves around them, set a step at a time:
+/// once a step has started, the staffs' first step names the chain of the step after it and the battle component's
+/// next-step setter (the game's own, what its override-count notify calls; the digit replaces the name's last character,
+/// 0 none) gives that step's digit. The press is still the game's: its resolver, cancel windows and start.
+/// - Opener: the Synergy lunge (his first attack animation, used by the game only as his Synergy first strike), or none
+///   (his own first step). The lunge's window admits only the Synergy strike that plays his own first step's animation
+///   (its row is one step on, so it takes its digit). The lunge is named only while nothing runs or the running move's
+///   window admits any move: its cancel class is open from the first frame of his other moves, so a press would cut them.
+/// - Finisher after the flurry: none (the combo starts over) or his dodge as a strike. Never the leaping finisher or the
+///   thrown attack (a ranged move).
+/// (research/RE-sonon-combo-steps.md) [CONFIRMED code + data; the feel ASSUMPTION]
+inline constexpr std::array<const wchar_t*, 2> kSononOpeners{L"PC0006_00_CCAtk001", kSononOwnFirstStep};
+inline constexpr const wchar_t* kSononOpenerFollowUp     = L"PC0006_00_CCAtk_We001";
+inline constexpr std::array<const wchar_t*, 2> kSononFinishers{kSononOwnFirstStep, L"PC0006_00_CCAtk_We002"};
+inline constexpr std::size_t    kSononOpenerNone         = kSononOpeners.size() - 1;  // kSononOpeners: none
+inline constexpr std::size_t    kSononFinisherNone       = 0;                         // kSononFinishers: none
+/// The battle component's open cancel classes (TArray<u8>): each cancel window the running animation reaches adds its
+/// classes, kept until the ability ends; a move may start when the list holds its class, or 0, which admits any
+/// (research/RE-sonon-combo-steps.md 2.5). [CONFIRMED code + data]
+inline constexpr std::uint32_t  kBattleCompOpenCancels   = 0x5F0;
+inline constexpr std::uint8_t   kCancelAny               = 0;
 /// BattlePlayerComp_SetNormalAttackOverrideCount (comp, digit, condition 0: always): the same entry in every battle
 /// component's vtable slot. The entry up to its first use of the digit.
 inline constexpr std::uint32_t  kBattleCompSetComboStepSlot = 0x430 / 8;
@@ -2178,9 +2189,12 @@ inline constexpr std::array<const wchar_t*, 3> kSononAerialChains{L"PC0006_00_CC
 /// The Synergy moves safe as his Triangle: each starts from idle, guard or an open cancel window on the ground and is
 /// refused in the air (the Triangle has no aerial case). Never his aerial plunge (no grounded animation: a stuck-action
 /// risk), a partner half (it starts Yuffie's half on her), his Synergy limit or his Sacrifice (research/RE-sonon-build-
-/// facts.md F). The first is the default: the Synergy opener, as the lunge closes the ground combo.
-inline constexpr std::array<const wchar_t*, 4> kSononTriangleMoves{L"PC0006_00_CCAtk001", L"PC0006_00_CCAtk_NWe001",
-                                                                   L"PC0006_00_CCAtk_We001", L"PC0006_00_SPCCAtk001_S"};
+/// facts.md F). Options: his thrown attack (the default; a ranged move, so not in the combo), the leaping slam, his half
+/// of the Synergy Triangle (ATB 10), the counter after Yuffie's just guard (his innate ability's strike at no ATB; shows
+/// its name), the lunge. [CONFIRMED code + data; the counter's look ASSUMPTION]
+inline constexpr std::array<const wchar_t*, 5> kSononTriangleMoves{L"PC0006_00_CCAtk_NWe001", L"PC0006_00_CCAtk_We003",
+                                                                   L"PC0006_00_SPCCAtk001_S", L"PC0006_00_JGCC001",
+                                                                   L"PC0006_00_CCAtk001"};
 /// AEndCharacter: the PLAYER controller slot (the reconcile lets it win), the field AI, the actor-mode object
 /// (reached as char800+0xA00 by the game); on that object the actor type (EActorType, 0 PLAYER, 1 PARTY) and the
 /// actor mode (EActorMode: 1 FIELD, 3 FIELD_CINEMA, 4 CAUTION, 5 BATTLE, 7 CINEMA).

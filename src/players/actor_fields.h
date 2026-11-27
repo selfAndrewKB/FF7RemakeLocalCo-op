@@ -7,8 +7,12 @@
 // belongs to the thread that owns the object.
 
 #include "engine_facts.h"
+#include "platform/game_array.h"
 #include "platform/guarded.h"
 
+#include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 
 namespace lss::players::actor_fields {
@@ -25,6 +29,24 @@ inline std::uint64_t RunningAbility(const void* character) noexcept
     std::uint64_t name = 0;
     const auto*   comp = BattleComponent(character);
     return comp != nullptr && platform::Read(comp + facts::kBattleCompRunningAbility, name) ? name : 0;
+}
+
+/// The running ability's cancel windows admit any move now (one that opened holds the class that admits all); false
+/// with no component, no window open or a fault.
+inline bool AnyMoveMayCancel(const void* character) noexcept
+{
+    constexpr std::size_t kRead = 64;  // far more classes than one animation opens
+    platform::GameArray   open;
+    const auto*           comp = BattleComponent(character);
+    if (comp == nullptr || !platform::Read(comp + facts::kBattleCompOpenCancels, open) || open.data == nullptr || open.num <= 0)
+    {
+        return false;
+    }
+    std::array<std::uint8_t, kRead> classes{};
+    const std::size_t               count = std::min(static_cast<std::size_t>(open.num), kRead);
+    return platform::CopyGuarded(classes.data(), open.data, count) &&
+           std::find(classes.begin(), classes.begin() + static_cast<std::ptrdiff_t>(count), facts::kCancelAny) !=
+               classes.begin() + static_cast<std::ptrdiff_t>(count);
 }
 
 /// A character's field action component, or null.
