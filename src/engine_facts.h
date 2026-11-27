@@ -2146,7 +2146,7 @@ inline constexpr std::uint32_t  kEquipUniqueAbilities    = 0x1B8;
 inline constexpr std::uint8_t   kUniqueTypeAbility       = 0;
 /// Sonon's three staffs (Marshalist's, Indurate, Djinn), and the first steps of the combos a player's Sonon may use, each
 /// chained by the name rule above (research/RE-sonon-moveset.md). Ground: his own combo (below), his Synergy answers
-/// (We001, We002 his dodge as a strike, We003 a leaping finisher), the Indurate Staff buff's chain (his own two steps and
+/// (We001, We002 a kick, We003 a leaping finisher), the Indurate Staff buff's chain (his own two steps and
 /// the same leaping finisher). Aerial: his Synergy answers (001 to 004, the last a plunge to the ground), the buff's three
 /// steps, his own two. The first of each is the default.
 inline constexpr std::array<const wchar_t*, 3> kSononWeapons{L"W_STK_0001", L"W_STK_0002", L"W_STK_0003"};
@@ -2163,14 +2163,14 @@ inline constexpr std::size_t    kSononGroundOwnSteps     = 0;  // kSononGroundCh
 ///   (his own first step). The lunge's window admits only the Synergy strike that plays his own first step's animation
 ///   (its row is one step on, so it takes its digit). The lunge is named only while nothing runs or the running move's
 ///   window admits any move: its cancel class is open from the first frame of his other moves, so a press would cut them.
-/// - Finisher after the flurry: none (the combo starts over) or his dodge as a strike. Never the leaping finisher or the
-///   thrown attack (a ranged move).
+/// - Finisher after the flurry: his kick (the default), or none (the combo starts over). Never the leaping finisher or
+///   the thrown attack (a ranged move).
 /// (research/RE-sonon-combo-steps.md) [CONFIRMED code + data; the feel ASSUMPTION]
 inline constexpr std::array<const wchar_t*, 2> kSononOpeners{L"PC0006_00_CCAtk001", kSononOwnFirstStep};
 inline constexpr const wchar_t* kSononOpenerFollowUp     = L"PC0006_00_CCAtk_We001";
-inline constexpr std::array<const wchar_t*, 2> kSononFinishers{kSononOwnFirstStep, L"PC0006_00_CCAtk_We002"};
-inline constexpr std::size_t    kSononOpenerNone         = kSononOpeners.size() - 1;  // kSononOpeners: none
-inline constexpr std::size_t    kSononFinisherNone       = 0;                         // kSononFinishers: none
+inline constexpr std::array<const wchar_t*, 2> kSononFinishers{L"PC0006_00_CCAtk_We002", kSononOwnFirstStep};
+inline constexpr std::size_t    kSononOpenerNone         = kSononOpeners.size() - 1;    // kSononOpeners: none
+inline constexpr std::size_t    kSononFinisherNone       = kSononFinishers.size() - 1;  // kSononFinishers: none
 /// The battle component's open cancel classes (TArray<u8>): each cancel window the running animation reaches adds its
 /// classes, kept until the ability ends; a move may start when the list holds its class, or 0, which admits any
 /// (research/RE-sonon-combo-steps.md 2.5). [CONFIRMED code + data]
@@ -2181,6 +2181,54 @@ inline constexpr std::uint8_t   kCancelAny               = 0;
 /// follow the slam. [CONFIRMED data; that 90 opens as he lands ASSUMPTION]
 inline constexpr std::uint8_t   kCancelSlamFollowUp      = 90;
 inline constexpr std::array<std::uint8_t, 2> kSononOpenerAfter{kCancelAny, kCancelSlamFollowUp};
+/// FEndDataTableEquipment: the hold-Square attack (ChargeNormalAttackAbilityID), and the one taken instead while a weapon
+/// is away or in Cloud's Punisher mode. The battle component's tick starts it once per hold, 0.6 s (ResidentParameter
+/// NormalAttackCloudChargeTime, every character) into an attack while Square stays held on the ground; on the component,
+/// the held byte (set by the press, cleared by the release) and the fired byte (set by that start, cleared by the
+/// release or an action-state change) (research/RE-sonon-hold-attack.md 2.1-2.6). [CONFIRMED code + data]
+inline constexpr std::uint32_t  kEquipChargeAttack       = 0x188;
+inline constexpr std::uint32_t  kEquipChargeAttackAway   = 0x190;
+inline constexpr std::uint32_t  kBattleCompAttackHeld    = 0xCEF;
+inline constexpr std::uint32_t  kBattleCompChargeFired   = 0xCF8;
+/// His hold-Square switch between melee and ranged attacks: in melee the hold throws and his Square then throws (the
+/// throw's own name rule restarts it each press); in ranged mode the hold lunges back in and his own combo returns.
+inline constexpr const wchar_t* kSononRangedStep         = L"PC0006_00_CCAtk_NWe001";
+inline constexpr const wchar_t* kSononMeleeReturn        = L"PC0006_00_CCAtk001";
+/// The battle component's stats object and its ATB getter (float, raw units: 1000 a bar) (research/RE-enemy-attack-
+/// cadence.md, RE-sonon-synergy-finisher.md 2.4). [CONFIRMED code]
+inline constexpr std::uint32_t  kBattleCompStats         = 0x5E8;
+inline constexpr std::uint32_t  kStatsAtbSlot            = 0x18 / 8;
+/// The BattleDamageSource rows: three slots searched by the same lookup as the Equipment rows. A hit gives its attacker
+/// ATB when the row's hit-bonus type is 4, by the row's amount (i32), scaled by the game (bars filled, Haste, Slow, the
+/// ATB materia, a guarded hit, the player's or the AI's coefficient); the hit keeps a pointer to the live row
+/// (research/RE-sonon-atb.md 1, RE-sonon-hold-attack.md 4.1). [CONFIRMED code]
+inline constexpr std::uintptr_t kDamageSourceTables      = 0x14583C630;
+inline constexpr std::uint32_t  kDamageHitBonusType      = 0x2C;
+inline constexpr std::uint32_t  kDamageHitBonusAmount    = 0x30;
+inline constexpr std::uint8_t   kHitBonusAtb             = 4;
+/// His Synergy hits carry no hit bonus in the game's data (his AI's Synergy strikes earn nobody ATB). While a player
+/// holds him each earns what a hit of his own earns: the one with the same animation where there is one (his strike,
+/// his stronger dodge, the Indurate Staff's leap and air steps, his air steps), else his first strike (the lunge), his
+/// first air step (the plunge's main hit), his flurry's first two hits (the throw's two main hits). The values are read
+/// from the twin's row, never copied here (research/RE-sonon-atb.md 3, 5). [CONFIRMED data; the pairings a design choice]
+struct HitBonusTwin
+{
+    const wchar_t* hit;
+    const wchar_t* twin;
+};
+inline constexpr std::array<HitBonusTwin, 11> kSononHitBonusTwins{{
+    {L"PC0006_00_CCAtk001_01", L"PC0006_00_Atk001_01"},
+    {L"PC0006_00_CCAtk_We001_01", L"PC0006_00_Atk001_01"},
+    {L"PC0006_00_CCAtk_We002_01", L"PC0006_00_MLv2_Avoid001"},
+    {L"PC0006_00_CCAtk_We003_01", L"PC0006_00_Burst003_Atk003_01"},
+    {L"PC0006_00_CCAtk_We003_02", L"PC0006_00_Burst003_Atk003_02"},
+    {L"PC0006_00_CCJAtk001_01", L"PC0006_00_JAtk001_01"},
+    {L"PC0006_00_CCJAtk002_01", L"PC0006_00_JAtk002_01"},
+    {L"PC0006_00_CCJAtk003_01", L"PC0006_00_Burst003_JAtk003_01"},
+    {L"PC0006_00_CCJAtk004_02", L"PC0006_00_JAtk001_01"},
+    {L"PC0006_00_CCAtk_NWe001_02", L"PC0006_00_Atk002_01"},
+    {L"PC0006_00_CCAtk_NWe001_04", L"PC0006_00_Atk002_02"},
+}};
 /// BattlePlayerComp_SetNormalAttackOverrideCount (comp, digit, condition 0: always): the same entry in every battle
 /// component's vtable slot. The entry up to its first use of the digit.
 inline constexpr std::uint32_t  kBattleCompSetComboStepSlot = 0x430 / 8;

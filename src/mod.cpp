@@ -76,7 +76,7 @@
 
 namespace {
 
-constexpr const wchar_t* kVersion = L"1.2.17-sonon-slam";  // the one version string (the log, UE4SS and the setup app)
+constexpr const wchar_t* kVersion = L"1.2.18-sonon-hold";  // the one version string (the log, UE4SS and the setup app)
 
 using lss::platform::Log;
 namespace Hook = RC::Unreal::Hook;

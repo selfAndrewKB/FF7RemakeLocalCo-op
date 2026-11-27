@@ -13,7 +13,12 @@
 //     any move, as its cancel class would cut his other moves at once. Each press stays the game's (its resolver,
 //     cancel windows and start; research/RE-sonon-combo-steps.md);
 //   - the aerial combo's first step (`sonon.aerial`);
-//   - one Triangle move (`sonon.triangle`), so the game's own Triangle path starts it.
+//   - one Triangle move (`sonon.triangle`), so the game's own Triangle path starts it;
+//   - with his own combo, a hold-Square attack (`sonon.hold`): the game starts it once per hold; when it fires, his
+//     Square switches between melee (his own combo, the hold throws) and ranged (the throw, the hold lunges back).
+// His Synergy hits carry no ATB in the game's data, so while a player holds him their damage-source rows earn what a
+// hit of his own earns (facts::kSononHitBonusTwins, the amount read from the twin's row; `sonon.hits`); the game's own
+// hit code scales and adds it.
 // His battle AI attacks through the same rows, so they are put back whenever his AI holds him (Synergy, the Synergy
 // limit, a Sacrifice, a battle scene, no player in) and at removal; single player keeps his own moves. The Indurate
 // Staff's buff still replaces both combos while it lasts (the game reads the buff first). A save keeps only the
@@ -23,8 +28,9 @@
 // game wrote, is the game's again and its block goes with it; a row another table now covers is put back while its own
 // table still holds it; a row already carrying the mod's combos is never saved as the game's. A lookup that faults
 // decides nothing on that tick.
-// Logging: Info at each apply and restore; Debug for each row, each move Sonon starts while the rows are in (with the
-// digit set) and each change of the chain the next press takes.
+// Logging: Info at each apply and restore and at each switch of the hold's mode; Debug for each row, each move Sonon
+// starts while the rows are in (with his ATB and the digit set), each change of the chain the next press takes, and
+// each press and release of Square.
 // Game thread (Tick); the console's settings are atomics.
 
 namespace lss::platform {

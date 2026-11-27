@@ -33,18 +33,22 @@ using FreeFn        = void (*)(void* block);
 using SetComboStepFn = void (*)(void* component, std::uint8_t digit, std::uint8_t condition);
 
 constexpr std::size_t kStaffs      = facts::kSononWeapons.size();
+constexpr std::size_t kHits        = facts::kSononHitBonusTwins.size();
 constexpr std::size_t kChoices     = 5;  // at most this many options per choice
 constexpr std::size_t kNamePrefix  = std::wstring_view(L"PC0006_00_").size();  // the console's words drop it
 constexpr unsigned    kRefindTicks = 60;  // rows that are in are looked up again this often (another table may cover them)
 
-bool         g_installed = false;
-FindRowFn    g_findRow   = nullptr;
-AllocFn      g_alloc     = nullptr;
-FreeFn       g_free      = nullptr;
-void*        g_setStep   = nullptr;  // the component's next-step setter, as its vtable slot must hold it
-void* const* g_tables    = nullptr;  // the Equipment rows' three slots
+bool         g_installed    = false;
+FindRowFn    g_findRow      = nullptr;
+AllocFn      g_alloc        = nullptr;
+FreeFn       g_free         = nullptr;
+void*        g_setStep      = nullptr;  // the component's next-step setter, as its vtable slot must hold it
+void* const* g_tables       = nullptr;  // the Equipment rows' three slots
+void* const* g_damageTables = nullptr;  // the damage-source rows' three slots (null: his hits keep the game's values)
 
-std::atomic<bool> g_on{true};  // the console's (any thread); the rows follow it on the game thread
+std::atomic<bool> g_on{true};    // the console's (any thread); the rows follow it on the game thread
+std::atomic<bool> g_hold{true};  // the console's: holding Square switches between melee and ranged attacks
+std::atomic<bool> g_hits{true};  // the console's: his Synergy hits earn ATB
 
 /// One of the console's choices (the ground combo, its opener and finisher, the aerial combo, the Triangle move): its options
 /// (ability names, the first the default), the one picked (any thread), and the engine's names once found (game thread).
@@ -86,19 +90,21 @@ static_assert([] {
 }());
 
 /// This tick's picks (each read once from the console's) and the mod's values for a row. His own combo's steps are 0
-/// unless the ground pick is his own combo; the opener's and the finisher's also while none is picked. `valid` false: a
-/// name is still missing.
+/// unless the ground pick is his own combo; the opener's and the finisher's also while none is picked; the hold's while
+/// the hold switch is off. `charge` is the hold-Square attack written to the rows (0: none). `valid` false: a name is
+/// still missing.
 struct Wanted
 {
     bool          valid = false;
     std::size_t   groundPick = 0, openerPick = 0, finisherPick = 0, aerialPick = 0, trianglePick = 0;
-    std::uint64_t ground = 0, aerial = 0, triangle = 0;
+    std::uint64_t ground = 0, aerial = 0, triangle = 0, charge = 0;
     std::uint64_t ownFirst = 0, ownSecond = 0, opener = 0, followUp = 0, finisher = 0;
+    std::uint64_t rangedStep = 0, meleeReturn = 0;
     std::uint8_t  followUpDigit = 0, finisherDigit = 0;
 };
 
 /// The step a press starts next in his own combo: the chain the staffs' first step names, the digit the next-step
-/// setter gives it (0: no call), and why the opener may start (for the log; empty otherwise).
+/// setter gives it (0: no call), and why the opener may start or the mode it is in (for the log; empty otherwise).
 struct Step
 {
     std::uint64_t  first = 0;
@@ -106,28 +112,45 @@ struct Step
     const wchar_t* why   = L"";
 };
 
-std::uint64_t g_ownSecondName = 0;  // game thread
-std::uint64_t g_followUpName  = 0;  // game thread
+std::uint64_t g_ownSecondName   = 0;  // game thread
+std::uint64_t g_followUpName    = 0;  // game thread
+std::uint64_t g_rangedName      = 0;  // game thread
+std::uint64_t g_meleeReturnName = 0;  // game thread
 
-/// One staff's row: where the mod's values are in (null: the game's own) and the table slot it lives in, what the game
-/// had there, what the mod wrote, the mod's one-entry Triangle list (a block of the game's allocator; while the row is
-/// in, the row owns it), and a row the mod could not put its values in (logged once, tried again only at another row).
-struct Staff
+/// A table row the mod puts its values in: its name, where the mod's values are in (null: the game's own) with the table
+/// slot and table it lives in, and a row the mod could not put its values in (logged once, tried again only at another
+/// row).
+struct Spot
 {
-    std::uint64_t  name    = 0;
-    std::uint8_t*  row     = nullptr;
-    std::size_t    slot    = 0;
-    void*          table   = nullptr;
-    std::uint64_t  normal  = 0, aerial = 0;
-    std::uint8_t   type    = 0;
-    GameArray      unique;
-    std::uint64_t  wroteGround = 0, wroteAerial = 0;
-    std::uint64_t* block   = nullptr;
-    std::uint8_t*  refused = nullptr;
-    bool           unfound = false;  // the last lookup found no row: looked up again only every kRefindTicks
+    std::uint64_t name    = 0;
+    std::uint8_t* row     = nullptr;
+    std::size_t   slot    = 0;
+    void*         table   = nullptr;
+    std::uint8_t* refused = nullptr;
+    bool          unfound = false;  // the last lookup found no row: looked up again only every kRefindTicks
 };
 
-/// A staff's row as the game's lookup finds it: `read` false when a lookup faulted (nothing is decided on this tick).
+/// One staff's Equipment row: what the game had there, what the mod wrote, and the mod's one-entry Triangle list (a
+/// block of the game's allocator; while the row is in, the row owns it).
+struct Staff : Spot
+{
+    std::uint64_t  normal = 0, aerial = 0, charge = 0, chargeAway = 0;
+    std::uint8_t   type   = 0;
+    GameArray      unique;
+    std::uint64_t  wroteGround = 0, wroteAerial = 0, wroteCharge = 0;
+    std::uint64_t* block = nullptr;
+};
+
+/// One Synergy hit's damage-source row, the hit of his own whose ATB it earns, the game's hit bonus and the amount the
+/// mod wrote.
+struct Hit : Spot
+{
+    std::uint64_t twin   = 0;
+    std::uint8_t  type   = 0;
+    std::int32_t  amount = 0, wrote = 0;
+};
+
+/// A row as the game's lookup finds it: `read` false when a lookup faulted (nothing is decided on this tick).
 struct Found
 {
     bool          read  = false;
@@ -138,23 +161,32 @@ struct Found
 
 // Game thread.
 std::array<Staff, kStaffs> g_staffs;
-bool                       g_in        = false;  // at least one row holds the mod's values
-std::uint64_t              g_lastMove  = 0;      // Sonon's running ability last followed while the rows are in
-std::uint8_t               g_lastDigit = 0;      // and the next-step digit it was followed with
-std::uint64_t              g_lastFirst = 0;      // the chain the next press started last (logged when it changes)
-const wchar_t*             g_lastWhy   = L"";    // and why the opener could start (one of OwnStep's literals)
+std::array<Hit, kHits>     g_hitRows;
+bool                       g_in          = false;  // at least one staff row holds the mod's values
+bool                       g_hitsIn      = false;  // at least one hit row holds the mod's values
+bool                       g_ranged      = false;  // the hold switched his Square to ranged attacks
+bool                       g_lastHeld    = false;  // Square was held at the last tick
+bool                       g_lastFired   = false;  // the hold attack had fired at the last tick
+bool                       g_holdUsed    = false;  // this hold already switched the mode (until Square is let go)
+std::uint64_t              g_lastHoldRun = 0;      // the running ability the hold saw at the last tick
+std::uint64_t              g_lastMove    = 0;      // Sonon's running ability last followed while the rows are in
+std::uint8_t               g_lastDigit   = 0;      // and the next-step digit it was followed with
+std::uint64_t              g_lastFirst   = 0;      // the chain the next press started last (logged when it changes)
+const wchar_t*             g_lastWhy     = L"";    // and why (one of the step's literals)
+bool                       g_namesSaid   = false;  // a missing name was logged
+unsigned                   g_ticks       = 0;
+Wanted                     g_lastWanted;           // the last tick's values with every name known
 
-/// The moves followed so far forgotten: the next move is followed afresh once a row is in again.
+/// The moves followed so far forgotten, and his Square back to melee: the next move is followed afresh once a row is in
+/// again.
 void ForgetMoves() noexcept
 {
     g_lastMove  = 0;
     g_lastDigit = 0;
     g_lastFirst = 0;
     g_lastWhy   = L"";
+    g_ranged    = false;
 }
-bool                       g_namesSaid = false;  // a missing name was logged
-unsigned                   g_ticks     = 0;
-Wanted                     g_lastWanted;         // the last tick's values with every name known
 
 /// This tick's picks and the names the rows need now (the staffs and the picked options), found; false while the engine
 /// lacks one. Logged when one is missing, and again once all are there.
@@ -169,7 +201,7 @@ bool NamesKnown(Wanted& wanted) noexcept
     wanted.aerial       = g_aerial.Name(wanted.aerialPick);
     wanted.triangle     = g_triangle.Name(wanted.trianglePick);
     bool known          = wanted.ground != 0 && wanted.aerial != 0 && wanted.triangle != 0;
-    // The opener and the finisher belong to his own combo only, and need the next-step setter.
+    // The opener, the finisher and the hold belong to his own combo only; the opener and the finisher need the setter.
     if (wanted.groundPick == facts::kSononGroundOwnSteps)
     {
         wanted.ownFirst  = wanted.ground;
@@ -192,6 +224,12 @@ bool NamesKnown(Wanted& wanted) noexcept
             wanted.finisher      = g_finisher.Name(wanted.finisherPick);
             wanted.finisherDigit = StepDigit(g_finisher.options[wanted.finisherPick]);
             known                = wanted.finisher != 0 && known;
+        }
+        if (g_hold.load(std::memory_order_relaxed))
+        {
+            wanted.rangedStep  = platform::FindNameOnce(g_rangedName, facts::kSononRangedStep);
+            wanted.meleeReturn = platform::FindNameOnce(g_meleeReturnName, facts::kSononMeleeReturn);
+            known              = wanted.rangedStep != 0 && wanted.meleeReturn != 0 && known;
         }
     }
     for (std::size_t i = 0; i < kStaffs; ++i)
@@ -249,20 +287,20 @@ Step OwnStep(const Wanted& wanted, const void* sonon, std::uint64_t running) noe
     return {wanted.opener, digit, *held == facts::kCancelAny ? L"the running move admits any move" : L"the slam has landed"};
 }
 
-/// The table in slot `slot` now (null when empty or unread).
-void* TableIn(std::size_t slot) noexcept
+/// The table in slot `slot` of `tables` now (null when empty or unread).
+void* TableIn(void* const* tables, std::size_t slot) noexcept
 {
     void* table = nullptr;
-    return Read(g_tables + slot, table) ? table : nullptr;
+    return Read(tables + slot, table) ? table : nullptr;
 }
 
-/// The staff's row as the game's weapon lookup finds it: the first slot whose table has it.
-Found Lookup(const Staff& staff) noexcept
+/// The row named `name` as the game's lookup finds it in `tables`: the first slot whose table has it.
+Found Lookup(void* const* tables, std::uint64_t name) noexcept
 {
     Found found{.read = true};
     for (std::size_t slot = 0; slot < facts::kTableSlots; ++slot)
     {
-        void* const table = TableIn(slot);
+        void* const table = TableIn(tables, slot);
         if (table == nullptr)
         {
             continue;
@@ -270,7 +308,7 @@ Found Lookup(const Staff& staff) noexcept
         void*         one[facts::kTableSlots]{};
         std::uint8_t* row = nullptr;
         one[slot]         = table;
-        if (!platform::CallGuarded(g_findRow, row, static_cast<const void*>(one), staff.name))
+        if (!platform::CallGuarded(g_findRow, row, static_cast<const void*>(one), name))
         {
             return Found{};
         }
@@ -285,21 +323,41 @@ Found Lookup(const Staff& staff) noexcept
     return found;
 }
 
-/// The row the mod's values are in still lives: its table is still in its slot. A new table at the old address passes
-/// this; HoldsMine then tells it apart (no row of the game's points at the mod's block).
-bool TableAlive(const Staff& staff) noexcept
+/// The tables a kind of row lives in.
+void* const* TablesOf(const Staff&) noexcept
 {
-    return staff.row != nullptr && TableIn(staff.slot) == staff.table;
+    return g_tables;
+}
+void* const* TablesOf(const Hit&) noexcept
+{
+    return g_damageTables;
 }
 
-/// The row still holds what the mod wrote.
+/// The row the mod's values are in still lives: its table is still in its slot. A new table at the old address passes
+/// this; HoldsMine then tells it apart.
+template <class Row>
+bool TableAlive(const Row& spot) noexcept
+{
+    return spot.row != nullptr && TableIn(TablesOf(spot), spot.slot) == spot.table;
+}
+
+/// The row still holds what the mod wrote (a staff's: no row of the game's points at the mod's block).
 bool HoldsMine(const Staff& staff) noexcept
 {
-    std::uint64_t normal = 0, aerial = 0;
+    std::uint64_t ground = 0, air = 0, hold = 0, holdAway = 0;
     GameArray     unique;
-    return Read(staff.row + facts::kEquipNormalAttack, normal) && normal == staff.wroteGround &&
-           Read(staff.row + facts::kEquipAerialAttack, aerial) && aerial == staff.wroteAerial &&
+    return Read(staff.row + facts::kEquipNormalAttack, ground) && ground == staff.wroteGround &&
+           Read(staff.row + facts::kEquipAerialAttack, air) && air == staff.wroteAerial &&
+           Read(staff.row + facts::kEquipChargeAttack, hold) && hold == staff.wroteCharge &&
+           Read(staff.row + facts::kEquipChargeAttackAway, holdAway) && holdAway == staff.wroteCharge &&
            Read(staff.row + facts::kEquipUniqueAbilities, unique) && unique.data == staff.block;
+}
+bool HoldsMine(const Hit& hit) noexcept
+{
+    std::uint8_t type   = 0;
+    std::int32_t amount = 0;
+    return Read(hit.row + facts::kDamageHitBonusType, type) && type == facts::kHitBonusAtb &&
+           Read(hit.row + facts::kDamageHitBonusAmount, amount) && amount == hit.wrote;
 }
 
 /// The game's values written back from the saved bytes.
@@ -309,54 +367,78 @@ void WriteSaved(std::uint8_t* row, const Staff& staff) noexcept
     platform::WriteGuarded(row + facts::kEquipUniqueType, &staff.type, sizeof(staff.type));
     platform::WriteGuarded(row + facts::kEquipNormalAttack, &staff.normal, sizeof(staff.normal));
     platform::WriteGuarded(row + facts::kEquipAerialAttack, &staff.aerial, sizeof(staff.aerial));
+    platform::WriteGuarded(row + facts::kEquipChargeAttack, &staff.charge, sizeof(staff.charge));
+    platform::WriteGuarded(row + facts::kEquipChargeAttackAway, &staff.chargeAway, sizeof(staff.chargeAway));
+}
+void WriteSaved(std::uint8_t* row, const Hit& hit) noexcept
+{
+    platform::WriteGuarded(row + facts::kDamageHitBonusAmount, &hit.amount, sizeof(hit.amount));
+    platform::WriteGuarded(row + facts::kDamageHitBonusType, &hit.type, sizeof(hit.type));
 }
 
-/// The staff's row no longer the mod's to put back: its table left its slot or the game wrote the row. The block goes
-/// with the row (the game frees it as its own).
-void Abandon(Staff& staff, const wchar_t* why) noexcept
+/// What goes with a row the mod lets go of: a staff's block (the game frees it as its own), nothing for a hit.
+void LetGo(Staff& staff) noexcept
+{
+    staff.block = nullptr;
+}
+void LetGo(Hit&) noexcept {}
+
+/// The row no longer the mod's to put back: its table left its slot or the game wrote the row.
+template <class Row>
+void Abandon(Row& spot, const wchar_t* why) noexcept
 {
     platform::LogWarning(L"sonon moves: {}'s row is the game's again ({}); whatever of the mod's values it still holds stays "
                          L"until the game builds the row anew, and the mod leaves it alone",
-                         platform::NameOrBits(staff.name), why);
-    staff.refused = staff.row;
-    staff.block   = nullptr;
-    staff.row     = nullptr;
+                         platform::NameOrBits(spot.name), why);
+    LetGo(spot);
+    spot.refused = spot.row;
+    spot.row     = nullptr;
 }
 
-/// The staff's row (its table alive, the mod's values in it) put back from the saved bytes; the block is the mod's again.
-void PutBack(Staff& staff) noexcept
+/// The row (its table alive, the mod's values in it) put back from the saved bytes.
+template <class Row>
+void PutBack(Row& spot) noexcept
 {
-    WriteSaved(staff.row, staff);
-    platform::LogDebug(L"sonon moves: {} back to the game's", platform::NameOrBits(staff.name));
-    staff.row = nullptr;
+    WriteSaved(spot.row, spot);
+    platform::LogDebug(L"sonon moves: {} back to the game's", platform::NameOrBits(spot.name));
+    spot.row = nullptr;
 }
 
-/// The staff's row put back where it can be, abandoned where it cannot.
-void Release(Staff& staff) noexcept
+/// The row put back where it can be, abandoned where it cannot.
+template <class Row>
+void Release(Row& spot) noexcept
 {
-    if (staff.row == nullptr)
+    if (spot.row == nullptr)
     {
         return;
     }
-    if (!TableAlive(staff))
+    if (!TableAlive(spot))
     {
-        Abandon(staff, L"its table was unloaded");
+        Abandon(spot, L"its table was unloaded");
     }
-    else if (!HoldsMine(staff))
+    else if (!HoldsMine(spot))
     {
-        Abandon(staff, L"the game wrote it");
+        Abandon(spot, L"the game wrote it");
     }
     else
     {
-        PutBack(staff);
+        PutBack(spot);
     }
 }
 
 /// A row the mod could not put its values in: logged once, tried again only at another row.
-void Refuse(Staff& staff, std::uint8_t* row, const wchar_t* why) noexcept
+void Refuse(Spot& spot, std::uint8_t* row, const wchar_t* why) noexcept
 {
-    staff.refused = row;
-    platform::LogWarning(L"sonon moves: {}'s row stays the game's ({})", platform::NameOrBits(staff.name), why);
+    spot.refused = row;
+    platform::LogWarning(L"sonon moves: {}'s row stays the game's ({})", platform::NameOrBits(spot.name), why);
+}
+
+/// Where the row the mod's values went in lives.
+void Settle(Spot& spot, const Found& found) noexcept
+{
+    spot.row   = found.row;
+    spot.slot  = found.slot;
+    spot.table = found.table;
 }
 
 /// The staff's row with the mod's values: the game's saved first (a row with a Triangle list is refused: the game gives
@@ -365,6 +447,7 @@ void PutIn(Staff& staff, const Found& found, const Wanted& wanted) noexcept
 {
     std::uint8_t* const row = found.row;
     if (!Read(row + facts::kEquipNormalAttack, staff.normal) || !Read(row + facts::kEquipAerialAttack, staff.aerial) ||
+        !Read(row + facts::kEquipChargeAttack, staff.charge) || !Read(row + facts::kEquipChargeAttackAway, staff.chargeAway) ||
         !Read(row + facts::kEquipUniqueType, staff.type) || !Read(row + facts::kEquipUniqueAbilities, staff.unique))
     {
         Refuse(staff, row, L"unreadable");
@@ -392,22 +475,65 @@ void PutIn(Staff& staff, const Found& found, const Wanted& wanted) noexcept
         !platform::WriteGuarded(row + facts::kEquipUniqueAbilities, &list, sizeof(list)) ||
         !platform::WriteGuarded(row + facts::kEquipUniqueType, &type, sizeof(type)) ||
         !platform::WriteGuarded(row + facts::kEquipNormalAttack, &wanted.ground, sizeof(wanted.ground)) ||
-        !platform::WriteGuarded(row + facts::kEquipAerialAttack, &wanted.aerial, sizeof(wanted.aerial)))
+        !platform::WriteGuarded(row + facts::kEquipAerialAttack, &wanted.aerial, sizeof(wanted.aerial)) ||
+        !platform::WriteGuarded(row + facts::kEquipChargeAttack, &wanted.charge, sizeof(wanted.charge)) ||
+        !platform::WriteGuarded(row + facts::kEquipChargeAttackAway, &wanted.charge, sizeof(wanted.charge)))
     {
         WriteSaved(row, staff);
         Refuse(staff, row, L"a write was refused; put back as the game had it");
         return;
     }
-    staff.row         = row;
-    staff.slot        = found.slot;
-    staff.table       = found.table;
+    Settle(staff, found);
     staff.wroteGround = wanted.ground;
     staff.wroteAerial = wanted.aerial;
-    platform::LogDebug(L"sonon moves: {} in (ground {} and aerial {} were the game's)", platform::NameOrBits(staff.name),
-                       platform::NameOrBits(staff.normal), platform::NameOrBits(staff.aerial));
+    staff.wroteCharge = wanted.charge;
+    platform::LogDebug(L"sonon moves: {} in (ground {}, aerial {} and hold {} were the game's)", platform::NameOrBits(staff.name),
+                       platform::NameOrBits(staff.normal), platform::NameOrBits(staff.aerial), platform::NameOrBits(staff.charge));
 }
 
-/// A row that is in follows a changed pick (the console's, between ticks).
+/// The hit's damage-source row earning what its twin's earns: the game's hit bonus saved first (a hit that already earns
+/// one is left alone, so the mod's amount is never kept as the game's), the amount read from the twin's row.
+void PutIn(Hit& hit, const Found& found, const Wanted&) noexcept
+{
+    std::uint8_t* const row = found.row;
+    if (!Read(row + facts::kDamageHitBonusType, hit.type) || !Read(row + facts::kDamageHitBonusAmount, hit.amount))
+    {
+        Refuse(hit, row, L"unreadable");
+        return;
+    }
+    if (hit.type != 0)
+    {
+        Refuse(hit, row, L"it already earns a hit bonus");
+        return;
+    }
+    const Found twin = Lookup(g_damageTables, hit.twin);
+    if (!twin.read || twin.row == nullptr)
+    {
+        return;  // looked up again next tick: the twin's table may load later
+    }
+    std::uint8_t twinType   = 0;
+    std::int32_t twinAmount = 0;
+    if (!Read(twin.row + facts::kDamageHitBonusType, twinType) ||
+        !Read(twin.row + facts::kDamageHitBonusAmount, twinAmount) || twinType != facts::kHitBonusAtb || twinAmount <= 0)
+    {
+        Refuse(hit, row, L"the hit it borrows from earns no ATB");
+        return;
+    }
+    const std::uint8_t type = facts::kHitBonusAtb;
+    if (!platform::WriteGuarded(row + facts::kDamageHitBonusAmount, &twinAmount, sizeof(twinAmount)) ||
+        !platform::WriteGuarded(row + facts::kDamageHitBonusType, &type, sizeof(type)))
+    {
+        WriteSaved(row, hit);
+        Refuse(hit, row, L"a write was refused; put back as the game had it");
+        return;
+    }
+    Settle(hit, found);
+    hit.wrote = twinAmount;
+    platform::LogDebug(L"sonon moves: {} earns {} ATB a hit, as {}", platform::NameOrBits(hit.name), twinAmount,
+                       platform::NameOrBits(hit.twin));
+}
+
+/// A staff row that is in follows a changed pick (the console's, between ticks) or the hold's mode.
 void FollowPicks(Staff& staff, const Wanted& wanted) noexcept
 {
     std::uint64_t entry = 0;
@@ -425,10 +551,65 @@ void FollowPicks(Staff& staff, const Wanted& wanted) noexcept
     {
         staff.wroteAerial = wanted.aerial;
     }
+    if (staff.wroteCharge != wanted.charge &&
+        platform::WriteGuarded(staff.row + facts::kEquipChargeAttack, &wanted.charge, sizeof(wanted.charge)) &&
+        platform::WriteGuarded(staff.row + facts::kEquipChargeAttackAway, &wanted.charge, sizeof(wanted.charge)))
+    {
+        staff.wroteCharge = wanted.charge;
+    }
+}
+void FollowPicks(Hit&, const Wanted&) noexcept {}
+
+/// One row's tick: released when lost, looked up (at once while out, every kRefindTicks while in), put back when
+/// another table now covers it, put in when found, and following the picks while in. Answers whether it is in.
+template <class Row>
+bool KeepRow(Row& spot, const Wanted& wanted, bool refind) noexcept
+{
+    if (spot.row != nullptr && (!TableAlive(spot) || !HoldsMine(spot)))
+    {
+        Release(spot);
+    }
+    if (refind || (spot.row == nullptr && spot.refused == nullptr && !spot.unfound))
+    {
+        const Found found = Lookup(TablesOf(spot), spot.name);
+        if (found.read)
+        {
+            spot.unfound = found.row == nullptr;
+            if (spot.row != nullptr && found.row != spot.row)
+            {
+                PutBack(spot);  // another table covers it now; its table still holds the old row
+            }
+            if (spot.row == nullptr && found.row != nullptr && found.row != spot.refused)
+            {
+                PutIn(spot, found, wanted);
+            }
+        }
+    }
+    if (spot.row != nullptr)
+    {
+        FollowPicks(spot, wanted);
+    }
+    return spot.row != nullptr;
+}
+
+/// His hit rows put back.
+void ReleaseHits(const wchar_t* why) noexcept
+{
+    if (!g_hitsIn)
+    {
+        return;
+    }
+    for (Hit& hit : g_hitRows)
+    {
+        Release(hit);
+    }
+    g_hitsIn = false;
+    platform::Log(L"sonon moves: his Synergy hits earn the game's ATB again ({})", why);
 }
 
 void ReleaseAll(const wchar_t* why) noexcept
 {
+    ReleaseHits(why);
     if (!g_in)
     {
         return;
@@ -460,44 +641,48 @@ bool Values(Wanted& wanted) noexcept
     return true;
 }
 
-/// Each staff's row in, kept in, or followed to another table, with this tick's values.
+/// His hit rows in or kept in while the console wants it (a hit whose names the engine lacks yet waits), put back
+/// otherwise.
+void KeepHitsIn(const Wanted& wanted, bool refind) noexcept
+{
+    if (g_damageTables == nullptr || !g_hits.load(std::memory_order_relaxed))
+    {
+        ReleaseHits(L"switched off");
+        return;
+    }
+    bool anyIn = false;
+    for (std::size_t i = 0; i < kHits; ++i)
+    {
+        Hit& hit = g_hitRows[i];
+        if (platform::FindNameOnce(hit.name, facts::kSononHitBonusTwins[i].hit) != 0 &&
+            platform::FindNameOnce(hit.twin, facts::kSononHitBonusTwins[i].twin) != 0)
+        {
+            anyIn = KeepRow(hit, wanted, refind) || anyIn;
+        }
+    }
+    if (anyIn && !g_hitsIn)
+    {
+        platform::Log(L"sonon moves: his Synergy hits earn ATB as his own do while a player holds him");
+    }
+    g_hitsIn = anyIn;
+}
+
+/// Each staff's and hit's row in, kept in, or followed to another table, with this tick's values.
 void KeepIn(const Wanted& wanted) noexcept
 {
     const bool refind = g_ticks++ % kRefindTicks == 0;
     bool       anyIn  = false;
     for (Staff& staff : g_staffs)
     {
-        if (staff.row != nullptr && (!TableAlive(staff) || !HoldsMine(staff)))
-        {
-            Release(staff);
-        }
-        if (refind || (staff.row == nullptr && staff.refused == nullptr && !staff.unfound))
-        {
-            const Found found = Lookup(staff);
-            if (found.read)
-            {
-                staff.unfound = found.row == nullptr;
-                if (staff.row != nullptr && found.row != staff.row)
-                {
-                    PutBack(staff);  // another table covers it now; its table still holds the old row
-                }
-                if (staff.row == nullptr && found.row != nullptr && found.row != staff.refused)
-                {
-                    PutIn(staff, found, wanted);
-                }
-            }
-        }
-        if (staff.row != nullptr)
-        {
-            FollowPicks(staff, wanted);
-        }
-        anyIn = anyIn || staff.row != nullptr;
+        anyIn = KeepRow(staff, wanted, refind) || anyIn;
     }
+    KeepHitsIn(wanted, refind);
     if (anyIn && !g_in)
     {
         const std::wstring own =
-            wanted.ownFirst != 0 ? std::format(L" (opener {}, finisher {})", g_opener.options[wanted.openerPick],
-                                               g_finisher.options[wanted.finisherPick])
+            wanted.ownFirst != 0 ? std::format(L" (opener {}, finisher {}, hold {})", g_opener.options[wanted.openerPick],
+                                               g_finisher.options[wanted.finisherPick],
+                                               wanted.rangedStep != 0 ? L"switches melee and ranged" : L"none")
                                  : std::wstring{};
         platform::Log(L"sonon moves: a player holds Sonon: his staffs' ground combo {}{}, aerial {}, Triangle {}",
                       g_ground.options[wanted.groundPick], own, g_aerial.options[wanted.aerialPick],
@@ -508,6 +693,48 @@ void KeepIn(const Wanted& wanted) noexcept
         ForgetMoves();
     }
     g_in = anyIn;
+}
+
+/// The hold: Square's held byte and the hold attack's fired byte, each edge logged while the rows are in. When the hold
+/// attack the mod named starts (the fired byte rising, or that move starting while Square is held, as an action-state
+/// change may clear the byte before this tick reads it), his Square switches between melee and ranged attacks, once per
+/// hold. Back to melee without the switch.
+void FollowHold(const void* sonon, const Wanted& wanted, std::uint64_t running) noexcept
+{
+    const auto*  comp  = players::actor_fields::BattleComponent(sonon);
+    std::uint8_t held  = 0;
+    std::uint8_t fired = 0;
+    if (comp != nullptr)
+    {
+        Read(comp + facts::kBattleCompAttackHeld, held);
+        Read(comp + facts::kBattleCompChargeFired, fired);
+    }
+    const bool          isHeld = held != 0;
+    const bool          rose   = fired != 0 && !g_lastFired;
+    const std::uint64_t charge = g_ranged ? wanted.meleeReturn : wanted.rangedStep;
+    const bool          began  = isHeld && running != g_lastHoldRun && charge != 0 && running == charge;
+    if (g_in && isHeld != g_lastHeld)
+    {
+        platform::LogDebug(L"sonon moves: Square {}", isHeld ? L"held" : L"let go");
+    }
+    if (!isHeld)
+    {
+        g_holdUsed = false;
+    }
+    if (g_in && wanted.rangedStep != 0 && !g_holdUsed && (rose || began))
+    {
+        g_ranged   = !g_ranged;
+        g_holdUsed = true;
+        platform::Log(L"sonon moves: the hold switches Sonon to {} attacks ({})", g_ranged ? L"ranged" : L"melee",
+                      rose ? L"the hold attack fired" : L"the hold attack started while Square is held");
+    }
+    g_lastHeld    = isHeld;
+    g_lastFired   = fired != 0;
+    g_lastHoldRun = running;
+    if (wanted.rangedStep == 0)
+    {
+        g_ranged = false;
+    }
 }
 
 /// The battle component's next-step setter (the game's own, condition 0: always) with `digit`, called only when the
@@ -521,9 +748,20 @@ bool SetNextStep(void* sonon, std::uint8_t digit) noexcept
            platform::CallGuarded(reinterpret_cast<SetComboStepFn>(slot), static_cast<void*>(comp), digit, std::uint8_t{0});
 }
 
+/// His ATB for the Debug log ("?" when unread); read only while Debug lines are written.
+std::wstring AtbText(const void* sonon)
+{
+    if (!platform::Enabled(platform::Level::Debug))
+    {
+        return {};
+    }
+    const auto atb = players::actor_fields::BattleAtb(sonon);
+    return atb ? std::format(L"{:.0f}", *atb) : std::wstring(L"?");
+}
+
 /// While the rows are in, at each move Sonon starts (or a pick changed mid-move): the next step's digit for the setter
-/// (a digit set for this move and now dropped is cleared with 0), and the move, the next press's chain and why the
-/// opener may start, for the log.
+/// (a digit set for this move and now dropped is cleared with 0), and the move with his ATB, the next press's chain and
+/// why, for the log.
 void FollowMove(void* sonon, std::uint64_t running, const Step& step) noexcept
 {
     if (running != g_lastMove || step.digit != g_lastDigit)
@@ -535,7 +773,8 @@ void FollowMove(void* sonon, std::uint64_t running, const Step& step) noexcept
         {
             if (SetNextStep(sonon, step.digit))
             {
-                platform::LogDebug(L"sonon moves: Sonon runs {}; next-step digit {}", platform::NameOrBits(running), step.digit);
+                platform::LogDebug(L"sonon moves: Sonon runs {} (ATB {}); next-step digit {}", platform::NameOrBits(running),
+                                   AtbText(sonon), step.digit);
             }
             else
             {
@@ -548,7 +787,7 @@ void FollowMove(void* sonon, std::uint64_t running, const Step& step) noexcept
         }
         else if (running != 0)
         {
-            platform::LogDebug(L"sonon moves: Sonon starts {}", platform::NameOrBits(running));
+            platform::LogDebug(L"sonon moves: Sonon starts {} (ATB {})", platform::NameOrBits(running), AtbText(sonon));
         }
     }
     if (step.first != g_lastFirst || step.why != g_lastWhy)
@@ -590,22 +829,35 @@ void RegisterChoice(const wchar_t* name, Choice& choice, const wchar_t* help)
     control::Register(std::move(entry));
 }
 
+/// A console switch over one of the module's atomics.
+void RegisterSwitch(const wchar_t* name, std::atomic<bool>& value, const wchar_t* help, const wchar_t* onText,
+                    const wchar_t* offText)
+{
+    control::Register({.name  = name,
+                       .shape = control::Shape::OnOff,
+                       .help  = help,
+                       .set   = [name, &value, onText, offText](const control::Value& v) {
+                           const bool on = std::get<bool>(v);
+                           value         = on;
+                           platform::Log(L"{} {}", name, on ? L"on" : L"off");
+                           return control::Outcome{true, on ? onText : offText};
+                       },
+                       .get   = [&value] { return control::Value{value.load()}; }});
+}
+
 void RegisterCommands()
 {
-    control::Register({.name  = L"sonon.moves",
-                       .shape = control::Shape::OnOff,
-                       .help  = L"a player's Sonon in INTERmission uses the picked combos and a Triangle move (off: his own "
-                                L"moves)",
-                       .set   = [](const control::Value& v) {
-                           const bool on = std::get<bool>(v);
-                           g_on          = on;
-                           platform::Log(L"sonon moves {}", on ? L"on" : L"off");
-                           return control::Outcome{true, on ? L"the picked moves while a player holds him" : L"his own moves"};
-                       },
-                       .get   = [] { return control::Value{g_on.load()}; }});
+    RegisterSwitch(L"sonon.moves", g_on,
+                   L"a player's Sonon in INTERmission uses the picked combos and a Triangle move (off: his own moves)",
+                   L"the picked moves while a player holds him", L"his own moves");
+    RegisterSwitch(L"sonon.hold", g_hold,
+                   L"holding Square switches a player's Sonon between melee and ranged attacks; only with sonon.ground Atk001",
+                   L"holding Square switches melee and ranged", L"no hold-Square attack");
+    RegisterSwitch(L"sonon.hits", g_hits, L"a player's Sonon's Synergy hits earn ATB as his own hits do",
+                   L"his Synergy hits earn ATB", L"his Synergy hits earn the game's (none)");
     RegisterChoice(L"sonon.ground", g_ground,
-                   L"a player's Sonon's ground combo: Atk001 his own combo (with sonon.opener and sonon.finisher), else the "
-                   L"first step of a chain the game runs");
+                   L"a player's Sonon's ground combo: Atk001 his own combo (with sonon.opener, sonon.finisher and sonon.hold), "
+                   L"else the first step of a chain the game runs");
     RegisterChoice(L"sonon.opener", g_opener,
                    L"the step before his own two (Atk001: none); only with sonon.ground Atk001");
     RegisterChoice(L"sonon.finisher", g_finisher,
@@ -634,15 +886,22 @@ bool Install(const platform::GameImage& image) noexcept
         platform::LogWarning(L"sonon moves: the battle component's next-step setter is not what the research read; his own "
                              L"combo runs without an opener or a finisher");
     }
-    g_findRow   = reinterpret_cast<FindRowFn>(*findRow);
-    g_alloc     = reinterpret_cast<AllocFn>(*alloc);
-    g_free      = reinterpret_cast<FreeFn>(*release);
-    g_setStep   = setStep ? reinterpret_cast<void*>(*setStep) : nullptr;
-    g_tables    = reinterpret_cast<void* const*>(*tables);
-    g_installed = true;
+    const auto damageTables = image.Rebase(facts::kDamageSourceTables, facts::kTableSlots * sizeof(void*));
+    if (!damageTables)
+    {
+        platform::LogWarning(L"sonon moves: the damage-source rows are not where the research read; his Synergy hits earn the "
+                             L"game's ATB (none)");
+    }
+    g_findRow      = reinterpret_cast<FindRowFn>(*findRow);
+    g_alloc        = reinterpret_cast<AllocFn>(*alloc);
+    g_free         = reinterpret_cast<FreeFn>(*release);
+    g_setStep      = setStep ? reinterpret_cast<void*>(*setStep) : nullptr;
+    g_tables       = reinterpret_cast<void* const*>(*tables);
+    g_damageTables = damageTables ? reinterpret_cast<void* const*>(*damageTables) : nullptr;
+    g_installed    = true;
     RegisterCommands();
-    platform::Log(L"sonon moves: a player's Sonon in INTERmission: ground combo {} (opener {}, finisher {}), aerial from {}, "
-                  L"Triangle {}",
+    platform::Log(L"sonon moves: a player's Sonon in INTERmission: ground combo {} (opener {}, finisher {}, hold switches melee "
+                  L"and ranged), aerial from {}, Triangle {}; his Synergy hits earn ATB",
                   g_ground.options[0], g_opener.options[0], g_finisher.options[0], g_aerial.options[0], g_triangle.options[0]);
     return true;
 }
@@ -685,12 +944,21 @@ void Tick() noexcept
         return;
     }
     const std::uint64_t running = players::actor_fields::RunningAbility(sonon);
-    Step                step{wanted.ground, 0};
-    if (wanted.ownFirst != 0)
+    FollowHold(sonon, wanted, running);
+    if (wanted.rangedStep != 0)
     {
-        step          = OwnStep(wanted, sonon, running);
-        wanted.ground = step.first;
+        wanted.charge = g_ranged ? wanted.meleeReturn : wanted.rangedStep;
     }
+    Step                step{wanted.ground, 0};
+    if (g_ranged)
+    {
+        step = {wanted.rangedStep, 0, L"ranged attacks"};
+    }
+    else if (wanted.ownFirst != 0)
+    {
+        step = OwnStep(wanted, sonon, running);
+    }
+    wanted.ground = step.first;
     KeepIn(wanted);
     if (g_in && wanted.valid)
     {

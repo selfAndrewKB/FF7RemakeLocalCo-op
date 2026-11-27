@@ -33,6 +33,24 @@ inline std::uint64_t RunningAbility(const void* character) noexcept
     return comp != nullptr && platform::Read(comp + facts::kBattleCompRunningAbility, name) ? name : 0;
 }
 
+/// A character's ATB (raw units, a bar is 1000) by its battle component's stats getter; none with no component or a
+/// fault. Game thread (a call into the game).
+inline std::optional<float> BattleAtb(const void* character) noexcept
+{
+    using AtbFn       = float (*)(void* stats);
+    const auto* comp  = BattleComponent(character);
+    void* const stats = comp != nullptr ? platform::ReadPointer(comp, facts::kBattleCompStats) : nullptr;
+    const auto* vt    = stats != nullptr ? static_cast<void* const*>(platform::ReadPointer(stats, 0)) : nullptr;
+    void*       fn    = nullptr;
+    float       atb   = 0.0f;
+    if (vt == nullptr || !platform::Read(vt + facts::kStatsAtbSlot, fn) || fn == nullptr ||
+        !platform::CallGuarded(reinterpret_cast<AtbFn>(fn), atb, stats))
+    {
+        return std::nullopt;
+    }
+    return atb;
+}
+
 /// The first of `wanted` (in its order) that the running ability's opened cancel windows hold now; none with no
 /// component, no window open or a fault.
 inline std::optional<std::uint8_t> OpenCancelHeld(const void* character, std::span<const std::uint8_t> wanted) noexcept
