@@ -1775,6 +1775,10 @@ inline constexpr std::uint32_t kComponentOwnerGetterSlot = 0x20 / 8;  // battle 
 inline constexpr std::array<std::uint8_t, 16> kGameFreeEntry{
     0x48, 0x85, 0xC9, 0x74, 0x2E, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9, 0x48, 0x8B, 0x0D};
 inline constexpr platform::FunctionFact kGameFree{L"FMemory::Free", 0x1416C0370, kGameFreeEntry};
+/// FMemory::Malloc(size, alignment) as a checked function: the entry up to its read of GMalloc.
+inline constexpr std::array<std::uint8_t, 18> kGameMallocEntry{0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC,
+                                                                0x20, 0x48, 0x8B, 0xF9, 0x8B, 0xDA, 0x48, 0x8B, 0x0D};
+inline constexpr platform::FunctionFact kGameMallocChecked{L"FMemory::Malloc", kGameMalloc, kGameMallocEntry};
 
 // --- The equal-attention coin (RE-enemy-attention-coin.md §2-§4, §6; battle/enemy_coin) --------------------------
 // Every enemy decides at one call: its battle AI tick calls the decision gate (vtable +0xA50, one function in 64
@@ -2110,6 +2114,48 @@ inline constexpr std::uint8_t   kSacrificeHealLanded     = 6;
 /// (research/RE-sonon-scripted.md); read only, for the log. [CONFIRMED code]
 inline constexpr std::uint32_t  kBattleAiPauseMask       = 0xB90;
 inline constexpr std::uint32_t  kBattleAiPauseBattleScene = 0x40;
+/// INTERmission's Yuffie (EPlayerType::YUFFIE), the one who uses the Synergy limit.
+inline constexpr std::uint8_t   kPlayerTypeYuffie        = 5;
+/// The battle component's running ability (FName): StartAbility writes the started name right after its own state
+/// change, and every action-state change (SetActionState611) writes None first, so it reads None at idle, guard, a hit
+/// or a KO. The game's own link notifies compare it with an ability name the same way (research/RE-sonon-build-facts.md
+/// A). [CONFIRMED code]
+inline constexpr std::uint32_t  kBattleCompRunningAbility = 0x59C;
+/// The Synergy limit's two halves (its ResidentParameter row names Yuffie's; her limit animation's link notify names
+/// Sonon's, with link mode ignored, so it plays with Synergy off too) [CONFIRMED data].
+inline constexpr const wchar_t* kSynergyLimitYuffie      = L"PC0005_00_SPLimit001";
+inline constexpr const wchar_t* kSynergyLimitSonon       = L"PC0006_00_SPLimit001";
+/// EndBattleAISononController: a Synergy request queued for his behaviour tree (EndBattleAIPc_CommandRecord_
+/// QueueLinkRequest): the "link pending" byte at +3 of the block the first field points to, and the requested command's
+/// name; written whether or not his AI holds him, read only here. His AI's tick drops a queued request once Yuffie is
+/// idle, guarding, dodging or hit, so a hold for his half has to begin with Yuffie's ability (B). [CONFIRMED code]
+inline constexpr std::uint32_t  kSononAiLinkFlags        = 0x3850;
+inline constexpr std::uint32_t  kSononAiLinkPendingByte  = 3;
+inline constexpr std::uint32_t  kSononAiLinkRequestName  = 0x2468;
+/// The Equipment rows: three slots (area, resident, debug), DataTableSet3_FindRowByName over them, as the game's own
+/// weapon lookup finds the equipped weapon's row on each press. On an FEndDataTableEquipment row: the first normal
+/// attack and the first aerial attack (the game chains a combo by putting the step number in place of the name's last
+/// character, and starts again at the first when no row has that name), the Triangle's type and its ability list
+/// (TArray<FName>: data, num, max; type 0 starts entry 0 at the target, as Red XIII's and the toad's rows do). A save
+/// keeps only the equipped weapon's name (research/RE-sonon-build-facts.md C-E). [CONFIRMED code + data]
+inline constexpr std::uintptr_t kEquipmentTables         = 0x145840B30;
+inline constexpr std::uint32_t  kEquipNormalAttack       = 0x160;
+inline constexpr std::uint32_t  kEquipAerialAttack       = 0x180;
+inline constexpr std::uint32_t  kEquipUniqueType         = 0x1B4;
+inline constexpr std::uint32_t  kEquipUniqueAbilities    = 0x1B8;
+inline constexpr std::uint8_t   kUniqueTypeAbility       = 0;
+/// Sonon's three staffs (Marshalist's, Indurate, Djinn), and the moves the game made for his Synergy that play on him
+/// alone (his own animations and damage, no partner; research/RE-sonon-moveset.md): the ground answers chain We001,
+/// We002, We003 and the aerial ones 001 to 004 (the last a plunge to the ground) by the name rule above.
+inline constexpr std::array<const wchar_t*, 3> kSononWeapons{L"W_STK_0001", L"W_STK_0002", L"W_STK_0003"};
+inline constexpr const wchar_t* kSononGroundChain        = L"PC0006_00_CCAtk_We001";
+inline constexpr const wchar_t* kSononAerialChain        = L"PC0006_00_CCJAtk001";
+/// The Synergy moves safe as his Triangle: each starts from idle, guard or an open cancel window on the ground and is
+/// refused in the air (the Triangle has no aerial case). Never his aerial plunge (no grounded animation: a stuck-action
+/// risk), a partner half (it starts Yuffie's half on her), his Synergy limit or his Sacrifice (research/RE-sonon-build-
+/// facts.md F). The first is the default: a move he has nowhere else.
+inline constexpr std::array<const wchar_t*, 4> kSononTriangleMoves{L"PC0006_00_CCAtk_NWe001", L"PC0006_00_CCAtk001",
+                                                                   L"PC0006_00_CCAtk_We001", L"PC0006_00_SPCCAtk001_S"};
 /// AEndCharacter: the PLAYER controller slot (the reconcile lets it win), the field AI, the actor-mode object
 /// (reached as char800+0xA00 by the game); on that object the actor type (EActorType, 0 PLAYER, 1 PARTY) and the
 /// actor mode (EActorMode: 1 FIELD, 3 FIELD_CINEMA, 4 CAUTION, 5 BATTLE, 7 CINEMA).

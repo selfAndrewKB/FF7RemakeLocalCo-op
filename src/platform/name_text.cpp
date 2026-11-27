@@ -75,4 +75,13 @@ std::uint64_t FindName(const wchar_t* text) noexcept
     return static_cast<std::uint64_t>(bits);
 }
 
+std::uint64_t FindNameOnce(std::uint64_t& cache, const wchar_t* text) noexcept
+{
+    if (cache == 0)
+    {
+        cache = FindName(text);
+    }
+    return cache;
+}
+
 }  // namespace lss::platform

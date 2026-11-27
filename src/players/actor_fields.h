@@ -19,6 +19,14 @@ inline std::uint8_t* BattleComponent(const void* character) noexcept
     return static_cast<std::uint8_t*>(platform::ReadPointer(character, facts::kCharacterBattleComponent));
 }
 
+/// The ability a character's battle component runs now (its FName bits), or 0 for none, no component or a fault.
+inline std::uint64_t RunningAbility(const void* character) noexcept
+{
+    std::uint64_t name = 0;
+    const auto*   comp = BattleComponent(character);
+    return comp != nullptr && platform::Read(comp + facts::kBattleCompRunningAbility, name) ? name : 0;
+}
+
 /// A character's field action component, or null.
 inline std::uint8_t* FieldAction(const void* character) noexcept
 {

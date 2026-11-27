@@ -29,4 +29,7 @@ std::wstring NameList(const std::vector<std::int64_t>& names);
 /// adds one) or the lookup faulted or threw.
 std::uint64_t FindName(const wchar_t* text) noexcept;
 
+/// FindName kept in `cache`: looked up while `cache` is 0 (the engine may not have the name yet), then answered from it.
+std::uint64_t FindNameOnce(std::uint64_t& cache, const wchar_t* text) noexcept;
+
 }  // namespace lss::platform

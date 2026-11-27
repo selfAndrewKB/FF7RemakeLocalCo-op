@@ -64,19 +64,21 @@ enum class Wait : std::uint8_t
                   // battle AI, which runs only while it possesses him (research/RE-sonon-synergy.md)
     Sacrifice,    // Sonon with his battle AI while it has his Sacrifice in hand (asked or running): played through to its
                   // heal, never cut (research/RE-sonon-ko.md). A Sonon a player holds is not handed for it
+    SynergyLimit, // Sonon while Yuffie's Synergy limit runs and his half of it is queued or running: his half is a request
+                  // to his battle AI, Synergy on or off (research/RE-sonon-build-facts.md B)
     NoFieldAi,    // its field AI has no state yet
     Unread,       // the party could not be read
 };
 
 /// The waits a seated member's own scripted hold makes: a cutscene mode, a script layer or kind, an animation, a
-/// guide lead, a kept move brought to its point, a scene lead-in, Synergy, a Sacrifice. The session answers each with
-/// the game's own hand (the member to its AI, the seat and the player's view kept) and takes the member back when the
-/// hold ends. The rest (a push-button event, the game's leader handed) is the game's own hand of its leader, heard by
-/// party_events.
+/// guide lead, a kept move brought to its point, a scene lead-in, Synergy, a Sacrifice, the Synergy limit. The session
+/// answers each with the game's own hand (the member to its AI, the seat and the player's view kept) and takes the
+/// member back when the hold ends. The rest (a push-button event, the game's leader handed) is the game's own hand of
+/// its leader, heard by party_events.
 constexpr bool ScriptHold(Wait wait) noexcept
 {
     return wait == Wait::Cinema || wait == Wait::AiHeld || wait == Wait::Animation || wait == Wait::Guide || wait == Wait::AtMark ||
-           wait == Wait::SceneLeadIn || wait == Wait::Synergy || wait == Wait::Sacrifice;
+           wait == Wait::SceneLeadIn || wait == Wait::Synergy || wait == Wait::Sacrifice || wait == Wait::SynergyLimit;
 }
 
 /// The holds a joining player takes the member through, as a seated player rides them: a guide, a kept move at its
@@ -160,14 +162,18 @@ bool IsFieldLeader(const void* character) noexcept;
 const wchar_t* WhyHeldByScript(void* member) noexcept;
 
 /// The field take test's wait for a `member` whoever holds it, the reason itself. None: free, or in battle unless a
-/// battle cutscene hands the leader (BattleSceneHolds), Synergy holds Sonon, or his AI has his Sacrifice in hand. The
+/// battle cutscene hands the leader (BattleSceneHolds), Synergy or the Synergy limit holds Sonon, or his AI has his
+/// Sacrifice in hand. The
 /// session hands a ScriptHold wait's member to its AI keeping its seat, and takes it back at None.
 Wait HoldWait(void* member) noexcept;
 
-/// In an INTERmission battle, once per tick: reads Synergy and Sonon's Sacrifice state for this tick's take tests, and
-/// logs them as they change. True when Synergy began or ended, or a Sacrifice began or ended, this tick (the session
-/// then follows its seats at once, not at its next periodic check). Game thread.
+/// In an INTERmission battle, once per tick: reads Synergy, Sonon's Sacrifice state and the Synergy limit's halves for
+/// this tick's take tests, and logs them as they change. True when Synergy, a Sacrifice or the Synergy limit's hold
+/// began or ended this tick (the session then follows its seats at once, not at its next periodic check). Game thread.
 bool TickSonon() noexcept;
+
+/// INTERmission's partner's actor (null outside INTERmission's party, or unread). Game thread.
+void* SononActor() noexcept;
 
 /// The character's field AI controller (facts::kCharacterFieldAi), or null. Any thread: one guarded read.
 std::uint8_t* FieldAiController(const void* member) noexcept;

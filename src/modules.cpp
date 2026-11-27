@@ -19,6 +19,7 @@
 #include "battle/encounter_watch.h"
 #include "battle/seat_toad.h"
 #include "battle/sequence_camera.h"
+#include "battle/sonon_moves.h"
 #include "battle/target_cursor.h"
 #include "battle/targeting.h"
 #include "engine_facts.h"
@@ -381,6 +382,9 @@ constexpr std::array kModules{
            .needs = {Need<&battle::command_menu::Install>()}},
     // a further player's member at the player rates (ATB, limit)
     Module{.name = L"member rates", .install = Call<&battle::member_rates::Install>, .remove = &battle::member_rates::Remove,
+           .needs = {Need<&battle::command_menu::Install>()}},
+    // without it a player's Sonon in INTERmission keeps his own two-step combo and has no Triangle move
+    Module{.name = L"sonon moves", .install = Call<&battle::sonon_moves::Install>, .remove = &battle::sonon_moves::Remove,
            .needs = {Need<&battle::command_menu::Install>()}},
     // the game's own leader reads for an enemy follow the coin
     Module{.name = L"enemy leader", .install = Call<&battle::enemy_leader::Install>, .remove = &battle::enemy_leader::Remove,
@@ -893,6 +897,7 @@ void TickBattle(const Frame& frame) noexcept
     battle::target_cursor::Tick();
     battle::lock_camera::Tick();
     battle::member_rates::Tick();
+    battle::sonon_moves::Tick();
     battle::enemy_leader::Tick();
     battle::enemy_coin::Tick();
     battle::battle_rates::Tick();

@@ -4,6 +4,7 @@
 #include "platform/guarded.h"
 #include "platform/image.h"
 #include "platform/log.h"
+#include "platform/name_text.h"
 #include "platform/verified_code.h"
 #include "players/actor_fields.h"
 #include "players/ai_move_guard.h"
@@ -197,11 +198,11 @@ bool SynergyOn() noexcept
     return platform::CallGuarded(g_linkCommand, on) ? on != 0 : g_synergyOn;
 }
 
-/// INTERmission's partner's actor (null outside INTERmission's party, or unread).
-void* SononActor() noexcept
+/// The party's actor of player type `type` (null when the party has none, or unread).
+void* PartyActor(std::uint8_t type) noexcept
 {
     Party party;
-    return Read(g_partyManager, party.manager) && party.manager != nullptr ? ActorOfType(party, facts::kPlayerTypeSonon) : nullptr;
+    return Read(g_partyManager, party.manager) && party.manager != nullptr ? ActorOfType(party, type) : nullptr;
 }
 
 /// Sonon's battle AI controller (null without Sonon, or unread).
@@ -214,6 +215,107 @@ const std::uint8_t* SononAi(const void* sonon) noexcept
 bool SacrificeUnderway(std::uint8_t state) noexcept
 {
     return state >= facts::kSacrificeAsked && state < facts::kSacrificeHealLanded;
+}
+
+/// The Synergy limit's halves this tick: Yuffie's running, Sonon's queued for his AI, Sonon's running.
+struct LimitHalves
+{
+    bool yuffie = false, queued = false, sonon = false;
+
+    bool Any() const noexcept { return yuffie || queued || sonon; }
+    bool operator==(const LimitHalves&) const = default;
+};
+
+/// The Synergy limit's hold: Yuffie's half began and nothing of the limit has run for kLimitQuietTicks since; the
+/// halves last read, the ticks the hold has lasted, and a hold that ran out (it starts again only after a tick with no
+/// half). Game thread.
+constexpr unsigned kLimitQuietTicks = 15;    // ticks: his half starts from his AI's queue a tick or two after it is asked
+constexpr unsigned kLimitMostTicks  = 2400;  // ticks (seconds at a high frame rate): no limit lasts this long
+bool          g_limitHold  = false;
+bool          g_limitSpent = false;
+unsigned      g_limitQuiet = 0;
+unsigned      g_limitTicks = 0;
+LimitHalves   g_limitSeen;
+std::uint64_t g_limitNameYuffie = 0, g_limitNameSonon = 0;  // the engine's names, found once they exist
+
+LimitHalves ReadLimitHalves(void* sonon, const std::uint8_t* ai) noexcept
+{
+    LimitHalves         halves;
+    const std::uint64_t yuffieName = platform::FindNameOnce(g_limitNameYuffie, facts::kSynergyLimitYuffie);
+    const std::uint64_t sononName  = platform::FindNameOnce(g_limitNameSonon, facts::kSynergyLimitSonon);
+    if (yuffieName == 0 || sononName == 0)
+    {
+        return halves;
+    }
+    halves.yuffie = actor_fields::RunningAbility(PartyActor(facts::kPlayerTypeYuffie)) == yuffieName;
+    halves.sonon  = sonon != nullptr && actor_fields::RunningAbility(sonon) == sononName;
+    std::uint8_t  pending   = 0;
+    std::uint64_t requested = 0;
+    const auto*   flags     = ai != nullptr ? static_cast<const std::uint8_t*>(ReadPointer(ai, facts::kSononAiLinkFlags)) : nullptr;
+    halves.queued = flags != nullptr && Read(flags + facts::kSononAiLinkPendingByte, pending) && pending != 0 &&
+                    Read(ai + facts::kSononAiLinkRequestName, requested) && requested == sononName;
+    return halves;
+}
+
+std::wstring LimitWords(const LimitHalves& halves)
+{
+    return std::format(L"Yuffie's half {}, Sonon's half {}", halves.yuffie ? L"running" : L"not running",
+                       halves.sonon ? L"running" : halves.queued ? L"queued for his AI" : L"not asked");
+}
+
+/// The Synergy limit's hold followed for this tick; true when it began or ended. Yuffie's half beginning starts it, so his
+/// AI ticks while she still runs (his AI drops a queued half once she is idle again); either half starts it too, for a
+/// player who joined mid-limit. It ends once no half has run for kLimitQuietTicks, or at kLimitMostTicks (a warning).
+bool FollowLimitHold(void* sonon, const std::uint8_t* ai)
+{
+    const LimitHalves halves = ReadLimitHalves(sonon, ai);
+    if (halves != g_limitSeen && g_limitHold)
+    {
+        platform::LogDebug(L"Synergy limit: {}", LimitWords(halves));
+    }
+    if (!g_limitHold && halves.queued && !halves.yuffie && !halves.sonon && !g_limitSeen.queued && sonon != nullptr &&
+        !HandedToAi(sonon))
+    {
+        platform::LogWarning(L"Synergy limit: Sonon's half is queued after Yuffie's ended while a player holds him; his AI "
+                             L"would drop it");
+    }
+    g_limitSeen = halves;
+    if (!g_limitHold)
+    {
+        if (!halves.Any())
+        {
+            g_limitSpent = false;
+            return false;
+        }
+        if (g_limitSpent)
+        {
+            return false;  // the hold ran out on these readings: a new one waits for a tick with no half
+        }
+        g_limitHold  = true;
+        g_limitQuiet = 0;
+        g_limitTicks = 0;
+        platform::Log(L"Synergy limit: {} (Synergy {}); Sonon goes to his battle AI for his half", LimitWords(halves),
+                      g_synergyOn ? L"on" : L"off");
+        return true;
+    }
+    ++g_limitTicks;
+    g_limitQuiet = halves.Any() ? 0 : g_limitQuiet + 1;
+    if (g_limitQuiet < kLimitQuietTicks && g_limitTicks < kLimitMostTicks)
+    {
+        return false;
+    }
+    if (g_limitTicks >= kLimitMostTicks)
+    {
+        g_limitSpent = true;
+        platform::LogWarning(L"Synergy limit: the hold ends after {} ticks with {}; a new one waits for a tick with no half",
+                             g_limitTicks, LimitWords(halves));
+    }
+    else
+    {
+        platform::Log(L"Synergy limit: over ({} ticks); Sonon goes back to his player", g_limitTicks);
+    }
+    g_limitHold = false;
+    return true;
 }
 
 /// The field take tests (research/RE-slot-member.md) with the hold rule of field_hold.h, as a wait reason; None when
@@ -230,13 +332,18 @@ Wait FieldWait(void* member) noexcept
         // Synergy runs every one of Sonon's actions as a request to his battle AI, which runs only while it possesses
         // him: the game takes him for Synergy's length, as for a scripted moment (research/RE-sonon-synergy.md). A
         // Sacrifice his AI has in hand is never cut (a cut can leave game over held off): a Sonon with his AI stays
-        // there until its heal lands. One a player holds is not handed for it; an item revives Yuffie.
+        // there until its heal lands. One a player holds is not handed for it; an item revives Yuffie. Yuffie's Synergy
+        // limit asks his AI for his half, Synergy on or off: he goes to it for the limit's length.
         // This tick's readings (TickSonon): the actor is looked up only while one of them stands.
-        if ((g_synergyOn || SacrificeUnderway(g_sacrificeState)) && member == SononActor())
+        if ((g_synergyOn || g_limitHold || SacrificeUnderway(g_sacrificeState)) && member == SononActor())
         {
             if (g_synergyOn)
             {
                 return Wait::Synergy;
+            }
+            if (g_limitHold)
+            {
+                return Wait::SynergyLimit;
             }
             if (HandedToAi(member))
             {
@@ -423,15 +530,20 @@ bool TickSonon() noexcept
 {
     if (!field_root::InBattle() || !SupportPlays())
     {
-        if (g_synergyOn || g_sacrificeState != 0)
+        const bool limitHeld = g_limitHold;
+        if (g_synergyOn || g_sacrificeState != 0 || limitHeld)
         {
-            platform::LogDebug(L"Synergy and Sonon's Sacrifice state read off: the battle is over (Synergy was {}, the Sacrifice state {})",
-                               g_synergyOn ? L"on" : L"off", g_sacrificeState);
+            platform::LogDebug(L"Synergy, Sonon's Sacrifice state and the Synergy limit read off: the battle is over (Synergy was {}, "
+                               L"the Sacrifice state {}, the Synergy limit's hold {})",
+                               g_synergyOn ? L"on" : L"off", g_sacrificeState, limitHeld ? L"on" : L"off");
         }
         g_synergyOn      = false;
         g_sacrificeState = 0;
         g_scriptDrives   = false;
-        return false;
+        g_limitHold      = false;
+        g_limitSpent     = false;
+        g_limitSeen      = {};
+        return limitHeld;
     }
     const bool on            = SynergyOn();
     const bool synergyMoved  = on != g_synergyOn;
@@ -456,9 +568,10 @@ bool TickSonon() noexcept
                           : state == facts::kSacrificeAbilityRuns ? L"the ability runs"
                           : state == facts::kSacrificeHpMoves     ? L"his HP moves to Yuffie, game over held off"
                                                                   : L"the heal landed",
-                          sonon == nullptr    ? L"not in the party"
-                          : HandedToAi(sonon) ? L"with his AI (it plays the Sacrifice through)"
-                                              : L"held by a player (an item revives her)");
+                          sonon == nullptr               ? L"not in the party"
+                          : !SacrificeUnderway(state)    ? (HandedToAi(sonon) ? L"with his AI" : L"held by a player")
+                          : HandedToAi(sonon)            ? L"with his AI (it plays the Sacrifice through)"
+                                                         : L"held by a player (an item revives her)");
         }
     }
     // A battle script driving him itself (no INTERmission script does: research/RE-sonon-scripted.md).
@@ -471,7 +584,13 @@ bool TickSonon() noexcept
                              drives ? L"drives" : L"no longer drives",
                              sonon == nullptr ? L"not in the party" : HandedToAi(sonon) ? L"with his AI" : L"held by a player");
     }
-    return synergyMoved || wasUnderway != SacrificeUnderway(g_sacrificeState);
+    const bool limitMoved = FollowLimitHold(sonon, ai);
+    return synergyMoved || limitMoved || wasUnderway != SacrificeUnderway(g_sacrificeState);
+}
+
+void* SononActor() noexcept
+{
+    return PartyActor(facts::kPlayerTypeSonon);
 }
 
 Choice Choose(int seat, void* playerOneController, void* taker, bool log, std::uint8_t standIn) noexcept
@@ -688,6 +807,8 @@ const wchar_t* WhyHeldByScript(void* member) noexcept
         return L"in Synergy with Yuffie: his battle AI runs every Synergy action";
     case Wait::Sacrifice:
         return L"in his Sacrifice for Yuffie: his battle AI plays it through to the heal";
+    case Wait::SynergyLimit:
+        return L"in the Synergy limit with Yuffie: his battle AI plays his half";
     default:
         return nullptr;  // a push-button event or the game's leader handed is the game's own hand (party_events); the rest holds nothing
     }
@@ -922,6 +1043,8 @@ const wchar_t* Describe(Wait wait) noexcept
     case Wait::Sacrifice:
         return L"Sonon's battle AI has his Sacrifice for Yuffie in hand: it plays it through to the heal (a cut can leave game over "
                L"held off)";
+    case Wait::SynergyLimit:
+        return L"Yuffie's Synergy limit runs: Sonon's battle AI plays his half of it";
     case Wait::NoFieldAi:
         return L"its field AI has no state yet";
     case Wait::Unread:
