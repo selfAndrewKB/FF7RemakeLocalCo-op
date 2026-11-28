@@ -21,10 +21,13 @@
 //     Square switches between melee (his own combo, the hold throws) and ranged (the throw, the hold lunges back). To
 //     come out mid-combo as Cloud's and Tifa's holds do (`sonon.queue`), the throw's ability row is also admitted by the
 //     class his combo steps open early while it is the melee hold, and by the slam's follow-up window while it is his
-//     ranged step (so a ranged hold in the slam throws as he lands and switches back from there); every row a press
-//     resolves to (each step of his own combo, the throw, and the slam's row while his flurry runs, which a press there
-//     reads) keeps a press as long as his Synergy finisher's row does, so a press anywhere in a move starts the next
-//     swing as soon as the move admits one and the hold runs on through it.
+//     ranged step (a tap in the slam throws as he lands); every row a press resolves to (each step of his own combo, the
+//     throw, and the slam's row while his flurry runs, which a press there reads) keeps a press as long as his Synergy
+//     finisher's row does, so a press anywhere in a move starts the next swing as soon as the move admits one and the
+//     hold runs on through it. A move that opens the slam's follow-up window gives the hold no time (it resets the combo
+//     count), so in ranged mode a Square held through one names the lunge as his first step once the slam has landed:
+//     the waiting press starts it there, which is the hold back to melee, and the rest of that hold fires no melee hold
+//     throw.
 // His Synergy hits carry no ATB in the game's data, so while a player holds him their damage-source rows earn what a
 // hit of his own earns (facts::kSononHitBonusTwins, the amount read from the twin's row; `sonon.hits`); the game's own
 // hit code scales and adds it.

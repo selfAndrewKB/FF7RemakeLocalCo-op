@@ -141,6 +141,7 @@ std::uint64_t g_ownSecondName   = 0;  // game thread
 std::uint64_t g_followUpName    = 0;  // game thread
 std::uint64_t g_rangedName      = 0;  // game thread
 std::uint64_t g_meleeReturnName = 0;  // game thread
+std::array<std::uint64_t, facts::kSononSlamFollowUpMoves.size()> g_slamMoveNames{};  // game thread
 
 /// A table row the mod puts its values in: its name, where the mod's values are in (null: the game's own) with the table
 /// slot and table it lives in, and a row the mod could not put its values in (logged once, tried again only at another
@@ -263,6 +264,7 @@ bool                       g_ranged      = false;  // the hold switched his Squa
 bool                       g_lastHeld    = false;  // Square was held at the last tick
 bool                       g_lastFired   = false;  // the hold attack had fired at the last tick
 bool                       g_holdUsed    = false;  // this hold already switched the mode (until Square is let go)
+bool                       g_slamReturn  = false;  // this hold was held through the slam in ranged mode (until let go)
 bool                       g_holdLateSaid = false;  // this hold was logged as not fired in time (until Square is let go)
 std::uint64_t              g_lastHoldRun = 0;      // the running ability the hold saw at the last tick
 std::uint64_t              g_lastMove    = 0;      // Sonon's running ability last followed while the rows are in
@@ -285,6 +287,20 @@ void ForgetMoves() noexcept
     g_lastHeld     = false;
     g_heldSince    = 0;
     g_holdLateSaid = false;
+    g_slamReturn   = false;
+}
+
+/// `running` is a move that opens the slam's follow-up window (the slam, his Synergy strike).
+bool OpensSlamFollowUp(std::uint64_t running) noexcept
+{
+    for (std::size_t i = 0; i < g_slamMoveNames.size(); ++i)
+    {
+        if (running != 0 && running == platform::FindNameOnce(g_slamMoveNames[i], facts::kSononSlamFollowUpMoves[i]))
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 /// This tick's picks and the names the rows need now (the staffs and the picked options), found; false while the engine
@@ -1133,6 +1149,7 @@ void FollowHold(const void* sonon, const Wanted& wanted, std::uint64_t running) 
     {
         g_holdUsed     = false;
         g_holdLateSaid = false;
+        g_slamReturn   = false;
     }
     else if (g_in && wanted.rangedStep != 0 && !g_holdUsed && !g_holdLateSaid && !rose && !began && g_heldSince != 0 &&
              now - g_heldSince >= kHoldLateMs)
@@ -1147,7 +1164,9 @@ void FollowHold(const void* sonon, const Wanted& wanted, std::uint64_t running) 
         g_holdUsed = true;
         platform::Log(L"sonon moves: the hold switches Sonon to {} attacks, {:.2f} s after the press ({})", g_ranged ? L"ranged" : L"melee",
                       g_heldSince != 0 ? static_cast<double>(now - g_heldSince) / 1000.0 : 0.0,
-                      rose ? L"the hold attack fired" : L"the hold attack started while Square is held");
+                      rose          ? L"the hold attack fired"
+                      : g_slamReturn ? L"the lunge started from Square held through the slam"
+                                     : L"the hold attack started while Square is held");
     }
     g_lastHeld    = isHeld;
     g_lastFired   = fired != 0;
@@ -1385,15 +1404,30 @@ void Tick() noexcept
     }
     const std::uint64_t running = players::actor_fields::RunningAbility(sonon);
     FollowHold(sonon, wanted, running);
+    // In ranged mode a Square held through the slam is the hold back to melee: the press waiting for the slam's follow-up
+    // window starts the lunge, which FollowHold takes as the hold's switch. The hold's timer cannot run in the slam, so
+    // without this the press would throw first and the hold would count from that throw.
+    if (g_ranged && g_lastHeld && !g_holdUsed && wanted.meleeReturn != 0 && OpensSlamFollowUp(running))
+    {
+        g_slamReturn = true;
+    }
     if (wanted.rangedStep != 0)
     {
         wanted.charge = g_ranged ? wanted.meleeReturn : wanted.rangedStep;
+        if (g_slamReturn && !g_ranged)
+        {
+            wanted.charge = 0;  // the lunge was this hold's: the rest of it fires no melee hold throw
+        }
     }
     wanted.throwSecondClass = g_ranged ? facts::kCancelSlamFollowUp : facts::kCancelHoldEarly;
     Step                step{wanted.ground, 0};
     if (g_ranged)
     {
-        step = {wanted.rangedStep, 0, L"ranged attacks"};
+        // The lunge's own class is open from the slam's first frame, so it is named only once the slam has landed, as
+        // the melee opener is (OwnStep): named earlier, the waiting press would cut the slam.
+        step = g_slamReturn && players::actor_fields::OpenCancelHeld(sonon, facts::kSononOpenerAfter)
+                   ? Step{wanted.meleeReturn, 0, L"Square held through the slam, which has landed: the lunge, back to melee"}
+                   : Step{wanted.rangedStep, 0, L"ranged attacks"};
     }
     else if (wanted.ownFirst != 0)
     {

@@ -2242,9 +2242,9 @@ inline constexpr std::uint32_t  kAbilityName             = 0x10;
 ///   from its first frame (the lunge opens the throw's own 20 at 0.457 s), so the hold fires 0.6 s after the press. In
 ///   ranged mode its second class is the follow-up window 90 (class 15 would let a press cut each throw), which only
 ///   the slam (as he lands, 0.589 s) and his Synergy strike `SPCCAtk001_S` (a Triangle choice, 0.5 s) open, the game's
-///   own points for a move to follow them: a Square pressed in the slam throws as he lands, and the hold back to melee
-///   runs from that throw, as the lunge follows the slam in melee (the lunge, the ranged hold row, is class 15 already)
-///   (research/RE-sonon-synergy-finisher.md);
+///   own points for a move to follow them: a Square tapped in the slam throws as he lands, as the lunge follows the slam
+///   in melee (the lunge, the ranged hold row, is class 15 already); one held through the slam starts the lunge there
+///   instead (kSononSlamFollowUpMoves) (research/RE-sonon-synergy-finisher.md);
 /// - the press buffer of every row a press resolves to as long as his Synergy finisher's row keeps a press, so a press
 ///   anywhere in a move (the lunge, the kick, a throw, the slam's end, an ability) starts the next swing as soon as the
 ///   move admits one. The hold counts only during a swing and an action-state change resets it, but a swing that follows
@@ -2315,6 +2315,11 @@ inline constexpr std::array<const wchar_t*, 5> kSononTriangleMoves{L"PC0006_00_C
 /// "attack" (kAbilityName; null keeps the row's own). The counter keeps its own name, which its banner shows too.
 inline constexpr std::array<const wchar_t*, kSononTriangleMoves.size()> kSononTriangleLabels{L"Uppercut", nullptr, nullptr,
                                                                                             nullptr, nullptr};
+/// The moves that open the slam's follow-up window (kCancelSlamFollowUp): the slam, and his Synergy strike at 0.5 s. A
+/// Triangle move resets the combo count the hold's timer needs, so a Square held through one of them in ranged mode is
+/// taken as the hold back to melee: once the window is open the press waiting for it starts the lunge
+/// (research/RE-sonon-hold-attack.md 2.3, RE-sonon-hold-queue.md 1, 5). [CONFIRMED data; the feel ASSUMPTION]
+inline constexpr std::array<const wchar_t*, 2> kSononSlamFollowUpMoves{kSononTriangleMoves[0], kSononTriangleMoves[2]};
 /// AEndCharacter: the PLAYER controller slot (the reconcile lets it win), the field AI, the actor-mode object
 /// (reached as char800+0xA00 by the game); on that object the actor type (EActorType, 0 PLAYER, 1 PARTY) and the
 /// actor mode (EActorMode: 1 FIELD, 3 FIELD_CINEMA, 4 CAUTION, 5 BATTLE, 7 CINEMA).
