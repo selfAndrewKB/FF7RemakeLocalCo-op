@@ -193,6 +193,53 @@ struct PressBuffer : Spot
     float         saved = 0.0f, wrote = 0.0f;
 };
 
+/// The Triangle choice's ability row with the HUD prompt's word as its Name: the game's Name saved, the word written, and
+/// the mod's copy of it (a block of the game's allocator; while the row is in, the row owns it).
+struct PromptLabel : Spot
+{
+    GameArray      saved;
+    const wchar_t* text  = nullptr;
+    wchar_t*       block = nullptr;
+};
+
+/// Characters in a prompt label's block: the longest word and its terminating zero.
+constexpr std::size_t kLabelChars = [] {
+    std::size_t longest = 0;
+    for (const wchar_t* label : facts::kSononTriangleLabels)
+    {
+        if (label != nullptr && std::wstring_view(label).size() > longest)
+        {
+            longest = std::wstring_view(label).size();
+        }
+    }
+    return longest + 1;
+}();
+static_assert(kLabelChars >= 2, "a Triangle choice has a prompt word");
+
+/// The Name already reads one of the mod's prompt words: a row a lost table left with the mod's block, never to be saved
+/// as the game's.
+bool IsPromptWord(const GameArray& name) noexcept
+{
+    if (name.data == nullptr || name.num < 2 || static_cast<std::size_t>(name.num) > kLabelChars)
+    {
+        return false;
+    }
+    std::array<wchar_t, kLabelChars> text{};
+    if (!platform::CopyGuarded(text.data(), name.data, static_cast<std::size_t>(name.num) * sizeof(wchar_t)))
+    {
+        return false;
+    }
+    const std::wstring_view read(text.data(), static_cast<std::size_t>(name.num) - 1);
+    for (const wchar_t* label : facts::kSononTriangleLabels)
+    {
+        if (label != nullptr && read == label)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// A row as the game's lookup finds it: `read` false when a lookup faulted (nothing is decided on this tick).
 struct Found
 {
@@ -208,6 +255,7 @@ std::array<Hit, kHits>     g_hitRows;
 HoldClasses                g_holdClasses;
 std::array<PressBuffer, facts::kSononBufferRows.size()> g_pressBuffers;
 PressBuffer                g_flurryBuffer;  // the row a press in his flurry resolves to, kept only while the flurry runs
+PromptLabel                g_label;         // the Triangle choice's row, its Name the HUD prompt's word
 bool                       g_in          = false;  // at least one staff row holds the mod's values
 bool                       g_hitsIn      = false;  // at least one hit row holds the mod's values
 std::uint64_t              g_heldSince   = 0;      // when Square was last pressed and held (steady-clock ms; 0 not held)
@@ -391,14 +439,17 @@ void* const* TablesOf(const PressBuffer&) noexcept
 {
     return g_abilityTables;
 }
+void* const* TablesOf(const PromptLabel&) noexcept
+{
+    return g_abilityTables;
+}
 
-/// A block of the game's allocator for a list the mod puts in a row (one u64, enough for either list); null if none.
-void* GameBlock() noexcept
+/// A block of the game's allocator for what the mod puts in a row (by default one u64, enough for either list); null if
+/// none.
+void* GameBlock(std::uint64_t size = sizeof(std::uint64_t), std::uint32_t alignment = alignof(std::uint64_t)) noexcept
 {
     void* block = nullptr;
-    return platform::CallGuarded(g_alloc, block, std::uint64_t{sizeof(std::uint64_t)}, std::uint32_t{alignof(std::uint64_t)})
-               ? block
-               : nullptr;
+    return platform::CallGuarded(g_alloc, block, size, alignment) ? block : nullptr;
 }
 
 /// The row the mod's values are in still lives: its table is still in its slot. A new table at the old address passes
@@ -437,6 +488,11 @@ bool HoldsMine(const PressBuffer& buffer) noexcept
     float seconds = 0.0f;
     return Read(buffer.row + facts::kAbilityInputBuffer, seconds) && seconds == buffer.wrote;
 }
+bool HoldsMine(const PromptLabel& label) noexcept
+{
+    GameArray name;
+    return Read(label.row + facts::kAbilityName, name) && name.data == label.block;
+}
 
 /// The game's values written back from the saved bytes.
 void WriteSaved(std::uint8_t* row, const Staff& staff) noexcept
@@ -461,6 +517,10 @@ void WriteSaved(std::uint8_t* row, const PressBuffer& buffer) noexcept
 {
     platform::WriteGuarded(row + facts::kAbilityInputBuffer, &buffer.saved, sizeof(buffer.saved));
 }
+void WriteSaved(std::uint8_t* row, const PromptLabel& label) noexcept
+{
+    platform::WriteGuarded(row + facts::kAbilityName, &label.saved, sizeof(label.saved));
+}
 
 /// What goes with a row the mod lets go of: a block of the mod's (the game frees it as its own), nothing otherwise.
 void LetGo(Staff& staff) noexcept
@@ -470,6 +530,10 @@ void LetGo(Staff& staff) noexcept
 void LetGo(HoldClasses& hold) noexcept
 {
     hold.block = nullptr;
+}
+void LetGo(PromptLabel& label) noexcept
+{
+    label.block = nullptr;
 }
 void LetGo(Hit&) noexcept {}
 void LetGo(PressBuffer&) noexcept {}
@@ -704,6 +768,46 @@ void PutIn(PressBuffer& buffer, const Found& found, const Wanted&) noexcept
                        platform::NameOrBits(buffer.twin));
 }
 
+/// The Triangle choice's ability row with the prompt's word as its Name: the game's Name saved first (one that already
+/// reads a prompt word is left alone, so the mod's word is never kept as the game's), the word copied into a block
+/// allocated once. The game's own Name is not freed: it is written back at release (if the game tears the table down
+/// first, that buffer is lost with the row: a few bytes).
+void PutIn(PromptLabel& label, const Found& found, const Wanted&) noexcept
+{
+    std::uint8_t* const row = found.row;
+    if (label.text == nullptr || !Read(row + facts::kAbilityName, label.saved))
+    {
+        Refuse(label, row, L"unreadable");
+        return;
+    }
+    if ((label.block != nullptr && label.saved.data == label.block) || IsPromptWord(label.saved))
+    {
+        Refuse(label, row, L"its name already reads the mod's word");
+        return;
+    }
+    if (label.block == nullptr)
+    {
+        label.block = static_cast<wchar_t*>(GameBlock(kLabelChars * sizeof(wchar_t), alignof(wchar_t)));
+        if (label.block == nullptr)
+        {
+            Refuse(label, row, L"the game's allocator gave no block for its name");
+            return;
+        }
+    }
+    const std::size_t length = std::wstring_view(label.text).size() + 1;  // with its zero, as the game counts an FString
+    const GameArray   name{label.block, static_cast<std::int32_t>(length), static_cast<std::int32_t>(kLabelChars)};
+    if (!platform::WriteGuarded(label.block, label.text, length * sizeof(wchar_t)) ||
+        !platform::WriteGuarded(row + facts::kAbilityName, &name, sizeof(name)))
+    {
+        WriteSaved(row, label);
+        Refuse(label, row, L"a write was refused; put back as the game had it");
+        return;
+    }
+    Settle(label, found);
+    platform::Log(L"sonon moves: his Triangle prompt reads \"{}\" ({}'s name while a player holds him)", label.text,
+                  platform::NameOrBits(label.name));
+}
+
 /// A staff row that is in follows a changed pick (the console's, between ticks) or the hold's mode.
 void FollowPicks(Staff& staff, const Wanted& wanted) noexcept
 {
@@ -741,6 +845,7 @@ void FollowPicks(HoldClasses& hold, const Wanted& wanted) noexcept
     }
 }
 void FollowPicks(PressBuffer&, const Wanted&) noexcept {}
+void FollowPicks(PromptLabel&, const Wanted&) noexcept {}
 
 /// One row's tick: released when lost, looked up (at once while out, every kRefindTicks while in), put back when
 /// another table now covers it, put in when found, and following the picks while in. Answers whether it is in.
@@ -798,6 +903,7 @@ void ReleaseAll(const wchar_t* why) noexcept
         Release(buffer);
     }
     Release(g_flurryBuffer);
+    Release(g_label);
     if (!g_in)
     {
         return;
@@ -891,8 +997,24 @@ void KeepQueueIn(const Wanted& wanted, bool refind, bool staffsIn, std::uint64_t
               wanted, refind);
 }
 
-/// Each staff's, hit's and queue row in, kept in, or followed to another table, with this tick's values and the move
-/// that runs.
+/// The picked Triangle move's row with its prompt word while the staffs' rows are in and the pick has one; a changed pick
+/// puts the last row back first.
+void KeepLabelIn(const Wanted& wanted, bool refind, bool staffsIn) noexcept
+{
+    const wchar_t* const text = facts::kSononTriangleLabels[wanted.trianglePick];
+    if (g_label.name != wanted.triangle || g_label.text != text)
+    {
+        Release(g_label);
+        g_label.name    = wanted.triangle;
+        g_label.text    = text;
+        g_label.refused = nullptr;
+        g_label.unfound = false;
+    }
+    KeepWhile(g_label, staffsIn && text != nullptr && wanted.triangle != 0 && g_abilityTables != nullptr, wanted, refind);
+}
+
+/// Each staff's, hit's, queue and prompt row in, kept in, or followed to another table, with this tick's values and the
+/// move that runs.
 void KeepIn(const Wanted& wanted, std::uint64_t running) noexcept
 {
     const bool refind = g_ticks++ % kRefindTicks == 0;
@@ -903,6 +1025,7 @@ void KeepIn(const Wanted& wanted, std::uint64_t running) noexcept
     }
     KeepHitsIn(wanted, refind);
     KeepQueueIn(wanted, refind, anyIn, running);
+    KeepLabelIn(wanted, refind, anyIn);
     if (anyIn && !g_in)
     {
         const std::wstring own =
@@ -1229,6 +1352,11 @@ void Remove() noexcept
     {
         platform::CallGuarded(g_free, static_cast<void*>(g_holdClasses.block));
         g_holdClasses.block = nullptr;
+    }
+    if (g_label.block != nullptr)
+    {
+        platform::CallGuarded(g_free, static_cast<void*>(g_label.block));
+        g_label.block = nullptr;
     }
     g_installed = false;
 }

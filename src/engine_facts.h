@@ -2231,6 +2231,12 @@ inline constexpr std::uint32_t  kStatsAtbSlot            = 0x18 / 8;
 inline constexpr std::uintptr_t kAbilityTables           = 0x14583B610;
 inline constexpr std::uint32_t  kAbilityInputBuffer      = 0x4C;
 inline constexpr std::uint32_t  kAbilityCancelClasses    = 0x68;
+/// A row's Name (FString: data, num, max). The HUD's Triangle prompt of a type-0 Triangle shows the Name of the list's
+/// first ability, looked up as a text ID only when it starts with '$' and shown as it is otherwise; it is built when the
+/// HUD's slot shows a new character. The move-name banner shows a Name only when the row's ShowName is set, which no
+/// Triangle choice with the placeholder name "attack" has (research/RE-sonon-triangle-label.md 2.2-2.5). [CONFIRMED code
+/// + data]
+inline constexpr std::uint32_t  kAbilityName             = 0x10;
 /// His hold made to come out mid-combo, as Cloud's and Tifa's do (their steps open their hold row's class early):
 /// - in melee the throw, the hold row, is also admitted by class 15, which every move of his combo but the lunge opens
 ///   from its first frame (the lunge opens the throw's own 20 at 0.457 s), so the hold fires 0.6 s after the press. In
@@ -2305,6 +2311,10 @@ inline constexpr std::array<const wchar_t*, 3> kSononAerialChains{L"PC0006_00_CC
 inline constexpr std::array<const wchar_t*, 5> kSononTriangleMoves{L"PC0006_00_CCAtk_We003", L"PC0006_00_CCAtk_NWe001",
                                                                    L"PC0006_00_SPCCAtk001_S", L"PC0006_00_JGCC001",
                                                                    L"PC0006_00_CCAtk001"};
+/// The word each Triangle choice's HUD prompt reads while a player holds him, in place of the row's placeholder Name
+/// "attack" (kAbilityName; null keeps the row's own). The counter keeps its own name, which its banner shows too.
+inline constexpr std::array<const wchar_t*, kSononTriangleMoves.size()> kSononTriangleLabels{L"Uppercut", nullptr, nullptr,
+                                                                                            nullptr, nullptr};
 /// AEndCharacter: the PLAYER controller slot (the reconcile lets it win), the field AI, the actor-mode object
 /// (reached as char800+0xA00 by the game); on that object the actor type (EActorType, 0 PLAYER, 1 PARTY) and the
 /// actor mode (EActorMode: 1 FIELD, 3 FIELD_CINEMA, 4 CAUTION, 5 BATTLE, 7 CINEMA).

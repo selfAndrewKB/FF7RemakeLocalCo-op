@@ -13,7 +13,10 @@
 //     any move, as its cancel class would cut his other moves at once. Each press stays the game's (its resolver,
 //     cancel windows and start; research/RE-sonon-combo-steps.md);
 //   - the aerial combo's first step (`sonon.aerial`);
-//   - one Triangle move (`sonon.triangle`), so the game's own Triangle path starts it;
+//   - one Triangle move (`sonon.triangle`), so the game's own Triangle path starts it. The HUD's Triangle prompt shows
+//     that move's ability Name, which the game's data leaves as the placeholder "attack": while the staffs' rows are in,
+//     the picked move's row carries its word from facts::kSononTriangleLabels instead (research/RE-sonon-triangle-
+//     label.md), and the game's own pane shows it the next time the HUD's slot takes him up;
 //   - with his own combo, a hold-Square attack (`sonon.hold`): the game starts it once per hold; when it fires, his
 //     Square switches between melee (his own combo, the hold throws) and ranged (the throw, the hold lunges back). To
 //     come out mid-combo as Cloud's and Tifa's holds do (`sonon.queue`), the throw's ability row is also admitted by the
@@ -29,11 +32,11 @@
 // limit, a Sacrifice, a battle scene, no player in) and at removal; single player keeps his own moves. The Indurate
 // Staff's buff still replaces both combos while it lasts (the game reads the buff first). A save keeps only the
 // weapon's name, never a row.
-// The Triangle's list is a block of the game's allocator, one per row, so a table the game tears down while it is in
-// frees it as its own. Each row is known with the table slot it came from: a row whose table left its slot, or that the
-// game wrote, is the game's again and its block goes with it; a row another table now covers is put back while its own
-// table still holds it; a row already carrying the mod's combos is never saved as the game's. A lookup that faults
-// decides nothing on that tick.
+// The Triangle's list and the prompt's word are blocks of the game's allocator, one per row, so a table the game tears
+// down while it is in frees it as its own. Each row is known with the table slot it came from: a row whose table left
+// its slot, or that the game wrote, is the game's again and its block goes with it; a row another table now covers is
+// put back while its own table still holds it; a row already carrying the mod's combos or word is never saved as the
+// game's. A lookup that faults decides nothing on that tick.
 // Logging: Info at each apply and restore and at each switch of the hold's mode; Debug for each row, each move Sonon
 // starts while the rows are in (with his ATB and the digit set), each change of the chain the next press takes, each
 // press and release of Square, and a hold not fired 0.65 s after its press (both with the running move, the action
