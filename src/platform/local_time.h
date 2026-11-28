@@ -1,8 +1,8 @@
 #pragma once
 
-// This computer's local time for what the mod stamps (its log files' names and lines, a bug report's name), as UE4SS
-// stamps UE4SS.log, so the two logs read alike; and the local zone's distance from UTC, written once with each stamp's
-// source so a log or report from another time zone still lines up. Any thread.
+// This computer's local time for what the mod stamps (its log files' names and lines, a bug report's name), so they read
+// as the player's own clock (UE4SS.log's own stamps are local or UTC, by the UE4SS build); and the local zone's distance
+// from UTC, written once with each stamp's source so a log or report from another time zone still lines up. Any thread.
 
 #include <cstdint>
 #include <string>

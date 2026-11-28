@@ -1,13 +1,16 @@
 #pragma once
 
 // The log files' names and their cycling (platform/log_file.h), as pure rules: a name is
-// "LocalSplitScreen-YYYYMMDD-HHMMSS.log" in local time, or "LocalSplitScreen-YYYYMMDD-HHMMSS-N.log" for a later session
-// started in the same second (N from 2 to 99, no leading zero), exactly as NameOf writes them. Anything else in the folder is
-// never one of them, so never deleted. The newest are the greatest (time, N) pairs.
+// "LocalSplitScreen-YYYY.MM.DD_HH-MM-SS.log" in local time, or "LocalSplitScreen-YYYY.MM.DD_HH-MM-SS-N.log" for a later
+// session started in the same second (N from 2 to 99, no leading zero), exactly as NameOf writes them. The earlier
+// pattern, "LocalSplitScreen-YYYYMMDD-HHMMSS[-N].log", is still read, so files a previous build wrote are ordered and
+// cycled with the rest. Anything else in the folder is never one of them, so never deleted. The newest are the greatest
+// (time, N) pairs.
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -50,6 +53,44 @@ inline std::optional<std::uint64_t> Digits(std::wstring_view text) noexcept
     return value;
 }
 
+/// The stamp (YYYYMMDDHHMMSS) a name's body starts with and the characters it takes: "YYYY.MM.DD_HH-MM-SS", or the
+/// earlier "YYYYMMDD-HHMMSS"; nothing for any other start.
+inline std::optional<std::pair<std::uint64_t, std::size_t>> StampOf(std::wstring_view body) noexcept
+{
+    constexpr std::size_t kLength = 19;  // "YYYY.MM.DD_HH-MM-SS"
+    if (body.size() >= kLength && body[4] == L'.' && body[7] == L'.' && body[10] == L'_' && body[13] == L'-' &&
+        body[16] == L'-')
+    {
+        const auto year = Digits(body.substr(0, 4));
+        if (!year)
+        {
+            return std::nullopt;
+        }
+        std::uint64_t stamp = *year;
+        for (const std::size_t at : {5u, 8u, 11u, 14u, 17u})  // month, day, hour, minute, second: two digits each
+        {
+            const auto part = Digits(body.substr(at, 2));
+            if (!part)
+            {
+                return std::nullopt;
+            }
+            stamp = stamp * 100 + *part;
+        }
+        return std::pair{stamp, kLength};
+    }
+    constexpr std::size_t kEarlierLength = 15;  // "YYYYMMDD-HHMMSS"
+    if (body.size() >= kEarlierLength && body[8] == L'-')
+    {
+        const auto date = Digits(body.substr(0, 8));
+        const auto time = Digits(body.substr(9, 6));
+        if (date && time)
+        {
+            return std::pair{*date * 1000000 + *time, kEarlierLength};
+        }
+    }
+    return std::nullopt;
+}
+
 /// The key of a log file's name (no folder); nothing for any other name.
 inline std::optional<Key> KeyOf(std::wstring_view name) noexcept
 {
@@ -58,27 +99,23 @@ inline std::optional<Key> KeyOf(std::wstring_view name) noexcept
         return std::nullopt;
     }
     const std::wstring_view body = name.substr(kPrefix.size(), name.size() - kPrefix.size() - kExtension.size());
-    // "YYYYMMDD-HHMMSS", then optionally "-N".
-    if (body.size() < 15 || body[8] != L'-')
+    // The stamp, then optionally "-N".
+    const auto stamp = StampOf(body);
+    if (!stamp)
     {
         return std::nullopt;
     }
-    const auto date = Digits(body.substr(0, 8));
-    const auto time = Digits(body.substr(9, 6));
-    if (!date || !time)
-    {
-        return std::nullopt;
-    }
-    Key key{*date * 1000000 + *time, 1};
-    if (body.size() == 15)
+    const auto [time, length] = *stamp;
+    Key key{time, 1};
+    if (body.size() == length)
     {
         return key;
     }
-    if (body[15] != L'-')
+    if (body[length] != L'-')
     {
         return std::nullopt;
     }
-    const std::wstring_view number = body.substr(16);
+    const std::wstring_view number = body.substr(length + 1);
     const auto              second = Digits(number);
     if (!second || number.front() == L'0' || *second < 2 || *second > kMaxSecond)
     {
@@ -94,9 +131,17 @@ inline std::wstring NameOf(std::uint64_t stamp, std::uint32_t second)
     std::wstring digits = std::to_wstring(stamp);
     digits.insert(0, digits.size() < 14 ? 14 - digits.size() : 0, L'0');
     std::wstring name(kPrefix);
-    name += digits.substr(0, 8);
+    name += digits.substr(0, 4);
+    name += L'.';
+    name += digits.substr(4, 2);
+    name += L'.';
+    name += digits.substr(6, 2);
+    name += L'_';
+    name += digits.substr(8, 2);
     name += L'-';
-    name += digits.substr(8, 6);
+    name += digits.substr(10, 2);
+    name += L'-';
+    name += digits.substr(12, 2);
     if (second > 1)
     {
         name += L'-';

@@ -320,11 +320,12 @@ void Add(Report& report, const fs::path& path, const std::string& name)
     ++report.missed;
 }
 
-/// "YYYY.MM.DD-HH-MM-SS" now, in local time.
+/// "YYYY.MM.DD_HH-MM-SS" now, in local time, as the log files are named.
 std::wstring NowStamp()
 {
     const auto now = local_time::Now();
-    return std::format(L"{:04}.{:02}.{:02}-{:02}-{:02}-{:02}", now.year, now.month, now.day, now.hour, now.minute, now.second);
+    return std::format(L"{:04}.{:02}.{:02}_{:02}-{:02}-{:02}", now.year, now.month, now.day, now.hour, now.minute,
+                       now.second);
 }
 
 /// Makes the report; the outcome for the player.

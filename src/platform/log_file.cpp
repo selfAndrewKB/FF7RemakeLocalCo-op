@@ -56,7 +56,7 @@ std::vector<std::wstring> NamesIn(const std::filesystem::path& folder)
     return names;
 }
 
-/// Appends "now" in local time as UE4SS stamps a line: "[YYYY-MM-DD HH:MM:SS.fffffff] ".
+/// Appends "now" in local time, in UE4SS's line form: "[YYYY-MM-DD HH:MM:SS.fffffff] ".
 void AppendStamp(std::string& out)
 {
     const auto now = local_time::Now();

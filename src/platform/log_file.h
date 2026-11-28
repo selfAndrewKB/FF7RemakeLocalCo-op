@@ -1,13 +1,13 @@
 #pragma once
 
 // The mod's own log files: every line the mod logs, as UE4SS.log carries it, also goes to a file of the session's own,
-// Mods/LocalSplitScreen/logs/LocalSplitScreen-YYYYMMDD-HHMMSS.log (the session's start in local time;
+// Mods/LocalSplitScreen/logs/LocalSplitScreen-YYYY.MM.DD_HH-MM-SS.log (the session's start in local time;
 // platform/log_file_rules.h), so a session's log outlives the next launch: UE4SS overwrites UE4SS.log at every start,
 // before any mod loads. The file is made at the session's first line; the folder then keeps the newest ten, the older
 // ones deleted (only names of that pattern are ever touched). Each line goes to the file at once, nothing held in the
-// process, so a crash loses no line already logged. Lines carry UE4SS's timestamp form in local time, as UE4SS stamps
-// UE4SS.log, and the file's first line gives the local zone's distance from UTC (platform/local_time.h). If the file
-// cannot be made, the log is UE4SS.log alone (said there once).
+// process, so a crash loses no line already logged. Lines carry UE4SS's timestamp form in local time, and the file's
+// first line gives the local zone's distance from UTC (platform/local_time.h). If the file cannot be made, the log is
+// UE4SS.log alone (said there once).
 
 #include <cstddef>
 #include <filesystem>
