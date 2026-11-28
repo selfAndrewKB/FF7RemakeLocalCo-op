@@ -163,7 +163,8 @@ struct HoldClasses : Spot
     std::uint8_t* block = nullptr;
 };
 
-/// His first step's ability row with a press buffer as long as Yuffie's first step's: the game's buffer and the mod's.
+/// An ability row a press resolves to, with a press buffer as long as his Synergy finisher's: the game's buffer and the
+/// mod's.
 struct PressBuffer : Spot
 {
     std::uint64_t twin  = 0;
@@ -183,7 +184,7 @@ struct Found
 std::array<Staff, kStaffs> g_staffs;
 std::array<Hit, kHits>     g_hitRows;
 HoldClasses                g_holdClasses;
-PressBuffer                g_pressBuffer;
+std::array<PressBuffer, facts::kSononBufferRows.size()> g_pressBuffers;
 bool                       g_in          = false;  // at least one staff row holds the mod's values
 bool                       g_hitsIn      = false;  // at least one hit row holds the mod's values
 std::uint64_t              g_heldSince   = 0;      // when Square was last pressed and held (steady-clock ms; 0 not held)
@@ -632,8 +633,8 @@ void PutIn(HoldClasses& hold, const Found& found, const Wanted&) noexcept
                        own, facts::kCancelHoldEarly);
 }
 
-/// His first step's ability row with the press buffer of Yuffie's first step: the game's saved first (a row with a buffer
-/// of its own is left alone, so the mod's value is never kept as the game's), the length read from her row.
+/// An ability row with the press buffer of his Synergy finisher's row: the game's saved first (a row with a buffer of
+/// its own is left alone, so the mod's value is never kept as the game's), the length read from that row.
 void PutIn(PressBuffer& buffer, const Found& found, const Wanted&) noexcept
 {
     std::uint8_t* const row = found.row;
@@ -650,7 +651,7 @@ void PutIn(PressBuffer& buffer, const Found& found, const Wanted&) noexcept
     const Found twin = Lookup(g_abilityTables, buffer.twin);
     if (!twin.read || twin.row == nullptr)
     {
-        buffer.unfound = true;  // looked up again at the next refind: her table may load later
+        buffer.unfound = true;  // looked up again at the next refind: its table may load later
         return;
     }
     float seconds = 0.0f;
@@ -750,7 +751,10 @@ void ReleaseAll(const wchar_t* why) noexcept
 {
     ReleaseHits(why);
     Release(g_holdClasses);
-    Release(g_pressBuffer);
+    for (PressBuffer& buffer : g_pressBuffers)
+    {
+        Release(buffer);
+    }
     if (!g_in)
     {
         return;
@@ -822,17 +826,21 @@ void KeepWhile(Row& spot, bool want, const Wanted& wanted, bool refind) noexcept
     }
 }
 
-/// The two rows that make the hold come out mid-combo, while the staffs' rows are in with his own combo and the hold: the
-/// throw's second class only while it is the melee hold, his first step's press buffer throughout.
+/// The rows that make the hold come out mid-combo, while the staffs' rows are in with his own combo and the hold: the
+/// throw's second class only while it is the melee hold, the press buffers throughout.
 void KeepQueueIn(const Wanted& wanted, bool refind, bool staffsIn) noexcept
 {
     const bool queue = staffsIn && g_abilityTables != nullptr && wanted.rangedStep != 0 && g_queue.load(std::memory_order_relaxed);
     KeepWhile(g_holdClasses, queue && !g_ranged && platform::FindNameOnce(g_holdClasses.name, facts::kSononRangedStep) != 0,
               wanted, refind);
-    KeepWhile(g_pressBuffer,
-              queue && platform::FindNameOnce(g_pressBuffer.name, facts::kSononOwnFirstStep) != 0 &&
-                  platform::FindNameOnce(g_pressBuffer.twin, facts::kSononBufferTwin) != 0,
-              wanted, refind);
+    for (std::size_t i = 0; i < g_pressBuffers.size(); ++i)
+    {
+        PressBuffer& buffer = g_pressBuffers[i];
+        KeepWhile(buffer,
+                  queue && platform::FindNameOnce(buffer.name, facts::kSononBufferRows[i]) != 0 &&
+                      platform::FindNameOnce(buffer.twin, facts::kSononBufferTwin) != 0,
+                  wanted, refind);
+    }
 }
 
 /// Each staff's, hit's and queue row in, kept in, or followed to another table, with this tick's values.

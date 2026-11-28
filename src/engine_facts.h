@@ -2225,12 +2225,17 @@ inline constexpr std::uint32_t  kAbilityCancelClasses    = 0x68;
 ///   from its first frame (the lunge opens the throw's own 20 at 0.457 s), so the hold fires 0.6 s after the press; in
 ///   ranged mode the throw keeps its one class, else a press would cut each throw (the lunge, the ranged hold row, is
 ///   class 15 already);
-/// - his first step's press buffer as long as Yuffie's first step's (read from her row), so a press late in the slam,
-///   an ability or the flurry queues the swing the hold then counts from (a Triangle or an ability leaves the combo
-///   count 0, and the hold counts only during a swing).
+/// - the press buffer of the rows a press resolves to (his first step in melee, the throw in ranged mode) as long as
+///   his Synergy finisher's row keeps a press, so a press anywhere in a move (the kick, a throw, the slam's end, an
+///   ability) starts the next swing as soon as the move admits one. The hold counts only during a swing and an
+///   action-state change resets it, but a swing that follows a swing changes no state: the hold then runs on and fires
+///   0.6 s after the press, where the kick (0.9 s) or a throw (0.83 s) ends before that. A later press does not renew a
+///   pending buffer, so the buffer must outlast the move's first part (the kick admits a swing at 0.7 s, a throw at
+///   0.51 s).
 /// (research/RE-sonon-hold-queue.md 3-6) [CONFIRMED code + data; the feel ASSUMPTION]
 inline constexpr std::uint8_t   kCancelHoldEarly         = 15;
-inline constexpr const wchar_t* kSononBufferTwin         = L"PC0005_00_Atk001";
+inline constexpr std::array<const wchar_t*, 2> kSononBufferRows{kSononOwnFirstStep, kSononRangedStep};
+inline constexpr const wchar_t* kSononBufferTwin         = L"PC0006_00_SPCCAtk001_S";
 /// The BattleDamageSource rows: three slots searched by the same lookup as the Equipment rows. A hit gives its attacker
 /// ATB when the row's hit-bonus type is 4, by the row's amount (i32), scaled by the game (bars filled, Haste, Slow, the
 /// ATB materia, a guarded hit, the player's or the AI's coefficient); the hit keeps a pointer to the live row
