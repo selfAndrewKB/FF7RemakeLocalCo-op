@@ -458,11 +458,12 @@ std::wstring Make()
     {
         LogWarning(L"bug report: the shortcut {} could not be made (HRESULT 0x{:08X}); the zip is saved", link.wstring(),
                    static_cast<std::uint32_t>(failure));
-        return L"Bug report saved: " + final.wstring();
     }
-    Log(L"bug report: the shortcut {} points at {}", link.wstring(), reports.wstring());
-    return std::format(L"Bug report saved: {} (the \"{}\" shortcut beside the game's exe opens its folder)", final.wstring(),
-                       kShortcutName);
+    else
+    {
+        Log(L"bug report: the shortcut {} points at {}", link.wstring(), reports.wstring());
+    }
+    return L"Bug report saved: " + final.wstring();
 }
 
 /// The player's next line in the save-data notice (replacing one not yet shown).
