@@ -73,6 +73,7 @@ add_library(LocalSplitScreen SHARED
     src/platform/log.cpp
     src/platform/log_file.cpp
     src/platform/local_time.cpp
+    src/platform/folder_shortcut.cpp
     src/platform/bug_report.cpp
     src/platform/module_folder.cpp
     third_party/miniz/miniz.c
@@ -213,7 +214,7 @@ add_library(LocalSplitScreen SHARED
 target_include_directories(LocalSplitScreen PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_compile_features(LocalSplitScreen PRIVATE cxx_std_20)
 target_link_libraries(LocalSplitScreen PUBLIC UE4SS)
-target_link_libraries(LocalSplitScreen PRIVATE shell32 ole32)  # platform/bug_report: the Documents folder
+target_link_libraries(LocalSplitScreen PRIVATE shell32 ole32)  # platform/bug_report: the Documents folder, the shortcut
 # miniz (MIT, third_party/miniz/LICENSE), as released: its own warnings are not the mod's; no zlib names exported.
 target_include_directories(LocalSplitScreen PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/miniz")
 set_source_files_properties(third_party/miniz/miniz.c PROPERTIES COMPILE_OPTIONS "/W0"

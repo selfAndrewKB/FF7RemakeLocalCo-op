@@ -2233,20 +2233,27 @@ inline constexpr std::uint32_t  kAbilityInputBuffer      = 0x4C;
 inline constexpr std::uint32_t  kAbilityCancelClasses    = 0x68;
 /// His hold made to come out mid-combo, as Cloud's and Tifa's do (their steps open their hold row's class early):
 /// - in melee the throw, the hold row, is also admitted by class 15, which every move of his combo but the lunge opens
-///   from its first frame (the lunge opens the throw's own 20 at 0.457 s), so the hold fires 0.6 s after the press; in
-///   ranged mode the throw keeps its one class, else a press would cut each throw (the lunge, the ranged hold row, is
-///   class 15 already);
-/// - the press buffer of every row a press resolves to (each step of his own combo, whichever opener and finisher are
-///   picked, and the throw in ranged mode) as long as his Synergy finisher's row keeps a press, so a press anywhere in a
-///   move (the lunge, the kick, a throw, the slam's end, an ability) starts the next swing as soon as the move admits
-///   one. The hold counts only during a swing and an action-state change resets it, but a swing that follows a swing
-///   changes no state: the hold then runs on and fires 0.6 s after the press, where the move would end before that. A
-///   later press does not renew a pending buffer, so the buffer must outlast the move's first part (the lunge admits
-///   the strike at 0.457 s, the kick a swing at 0.7 s, a throw at 0.51 s).
-/// (research/RE-sonon-hold-queue.md 3-6) [CONFIRMED code + data; the feel ASSUMPTION]
+///   from its first frame (the lunge opens the throw's own 20 at 0.457 s), so the hold fires 0.6 s after the press. In
+///   ranged mode its second class is the follow-up window 90 (class 15 would let a press cut each throw), which only
+///   the slam (as he lands, 0.589 s) and his Synergy strike `SPCCAtk001_S` (a Triangle choice, 0.5 s) open, the game's
+///   own points for a move to follow them: a Square pressed in the slam throws as he lands, and the hold back to melee
+///   runs from that throw, as the lunge follows the slam in melee (the lunge, the ranged hold row, is class 15 already)
+///   (research/RE-sonon-synergy-finisher.md);
+/// - the press buffer of every row a press resolves to as long as his Synergy finisher's row keeps a press, so a press
+///   anywhere in a move (the lunge, the kick, a throw, the slam's end, an ability) starts the next swing as soon as the
+///   move admits one. The hold counts only during a swing and an action-state change resets it, but a swing that follows
+///   a swing changes no state: the hold then runs on and fires 0.6 s after the press, where the move would end before
+///   that. A later press does not renew a pending buffer, so the buffer must outlast the move's first part (the lunge
+///   admits the next step at 0.457 s, the flurry at 1.48 s, the kick a swing at 0.7 s, a throw at 0.51 s). The row is
+///   the one the game resolves at the press: the chain's name with the combo count plus one as its last character (not
+///   found: the chain itself), before the next-step digit renames the move that starts. So a press in the lunge reads the
+///   kick's row, and one in the flurry reads the slam's (`kSononFlurryPressRow`, kept only while the flurry runs: the
+///   slam is also his Triangle, whose own presses it would otherwise keep waiting longer).
+/// (research/RE-sonon-hold-queue.md 3-6, RE-sonon-combo-steps.md 2.2) [CONFIRMED code + data; the feel ASSUMPTION]
 inline constexpr std::uint8_t   kCancelHoldEarly         = 15;
 inline constexpr std::array<const wchar_t*, 6> kSononBufferRows{
     kSononOwnFirstStep, kSononOwnSecondStep, kSononOpeners[0], kSononOpenerFollowUp, kSononFinishers[0], kSononRangedStep};
+inline constexpr const wchar_t* kSononFlurryPressRow     = L"PC0006_00_CCAtk_We003";  // the slam's: kick's name, count + 1
 inline constexpr const wchar_t* kSononBufferTwin         = L"PC0006_00_SPCCAtk001_S";
 /// The BattleDamageSource rows: three slots searched by the same lookup as the Equipment rows. A hit gives its attacker
 /// ATB when the row's hit-bonus type is 4, by the row's amount (i32), scaled by the game (bars filled, Haste, Slow, the

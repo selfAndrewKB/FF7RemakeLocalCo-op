@@ -1,6 +1,7 @@
 #include "platform/bug_report.h"
 
 #include "control/registry.h"
+#include "platform/folder_shortcut.h"
 #include "platform/local_time.h"
 #include "platform/log.h"
 #include "platform/log_file.h"
@@ -42,6 +43,7 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr std::size_t kLogs = 5;  // the newest log files a report holds
+constexpr std::wstring_view kShortcutName = L"Local Co-op Bug Reports";  // the reports folder's shortcut beside the exe
 // The files that are text, by extension (lower case): their paths and names are replaced; any other goes in as it is.
 constexpr std::array<std::wstring_view, 5> kTextExtensions{L".log", L".txt", L".xml", L".ini", L".runtime-xml"};
 
@@ -448,7 +450,19 @@ std::wstring Make()
     }
     Log(L"bug report: {} ({} file(s){})", final.wstring(), report.added,
         report.missed == 0 ? std::wstring{} : std::format(L"; {} not found or not added", report.missed));
-    return L"Bug report saved: " + final.wstring();
+    // The reports folder is four folders below the game's exe: a shortcut beside the exe, made again at each report (a
+    // deleted or moved one comes back).
+    const fs::path     link    = ue4ss.parent_path() / (std::wstring(kShortcutName) + L".lnk");
+    const std::int32_t failure = folder_shortcut::Make(link, reports, L"The co-op mod's saved bug reports");
+    if (failure != 0)
+    {
+        LogWarning(L"bug report: the shortcut {} could not be made (HRESULT 0x{:08X}); the zip is saved", link.wstring(),
+                   static_cast<std::uint32_t>(failure));
+        return L"Bug report saved: " + final.wstring();
+    }
+    Log(L"bug report: the shortcut {} points at {}", link.wstring(), reports.wstring());
+    return std::format(L"Bug report saved: {} (the \"{}\" shortcut beside the game's exe opens its folder)", final.wstring(),
+                       kShortcutName);
 }
 
 /// The player's next line in the save-data notice (replacing one not yet shown).

@@ -9,6 +9,9 @@
 //   so a dump always belongs to a session the zip holds; nothing else is searched;
 // - a short summary: the mod's version, when the report was made (local time, with the zone's distance from UTC), and
 //   what it holds.
+// Each saved report also makes (or makes again) a "Local Co-op Bug Reports" shortcut to the reports folder beside the
+// game's exe, just outside the ue4ss folder (platform/folder_shortcut.h); a shortcut that cannot be made is logged and
+// the report stays saved.
 // Text files (logs, settings, a crash report's context) carry the player's profile folder as %USERPROFILE%, a Documents
 // folder outside it as %DOCUMENTS%, and the user's and computer's names in a crash report's fields as placeholders;
 // any other file (a dump: memory) goes in as it is. The zip is written under a .part name and renamed when complete, so

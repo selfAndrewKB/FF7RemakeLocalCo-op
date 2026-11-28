@@ -51,6 +51,10 @@ static_assert([] {
                 return false;  // a second spot on one row would save the mod's value as the game's
             }
         }
+        if (std::wstring_view(facts::kSononBufferRows[i]) == facts::kSononFlurryPressRow)
+        {
+            return false;
+        }
     }
     return true;
 }());
@@ -112,7 +116,7 @@ static_assert([] {
 /// This tick's picks (each read once from the console's) and the mod's values for a row. His own combo's steps are 0
 /// unless the ground pick is his own combo; the opener's and the finisher's also while none is picked; the hold's while
 /// the hold switch is off. `charge` is the hold-Square attack written to the rows (0: none). `valid` false: a name is
-/// still missing.
+/// still missing. `throwSecondClass` is the class the throw's row is also admitted by in the hold's mode.
 struct Wanted
 {
     bool          valid = false;
@@ -121,6 +125,7 @@ struct Wanted
     std::uint64_t ownFirst = 0, ownSecond = 0, opener = 0, followUp = 0, finisher = 0;
     std::uint64_t rangedStep = 0, meleeReturn = 0;
     std::uint8_t  followUpDigit = 0, finisherDigit = 0;
+    std::uint8_t  throwSecondClass = facts::kCancelHoldEarly;
 };
 
 /// The step a press starts next in his own combo: the chain the staffs' first step names, the digit the next-step
@@ -170,11 +175,13 @@ struct Hit : Spot
     std::int32_t  amount = 0, wrote = 0;
 };
 
-/// The throw's ability row while it is his melee hold: its own cancel classes saved, and the mod's two-class list (a
-/// block of the game's allocator; while the row is in, the row owns it).
+/// The throw's ability row with a second cancel class (the early class while it is his melee hold, the slam's follow-up
+/// while it is his ranged step): its own cancel classes saved, its one class and the second written, and the mod's
+/// two-class list (a block of the game's allocator; while the row is in, the row owns it).
 struct HoldClasses : Spot
 {
     GameArray     classes;
+    std::uint8_t  own = 0, second = 0;
     std::uint8_t* block = nullptr;
 };
 
@@ -200,6 +207,7 @@ std::array<Staff, kStaffs> g_staffs;
 std::array<Hit, kHits>     g_hitRows;
 HoldClasses                g_holdClasses;
 std::array<PressBuffer, facts::kSononBufferRows.size()> g_pressBuffers;
+PressBuffer                g_flurryBuffer;  // the row a press in his flurry resolves to, kept only while the flurry runs
 bool                       g_in          = false;  // at least one staff row holds the mod's values
 bool                       g_hitsIn      = false;  // at least one hit row holds the mod's values
 std::uint64_t              g_heldSince   = 0;      // when Square was last pressed and held (steady-clock ms; 0 not held)
@@ -422,7 +430,7 @@ bool HoldsMine(const Hit& hit) noexcept
 bool HoldsMine(const HoldClasses& hold) noexcept
 {
     GameArray list;
-    return Read(hold.row + facts::kAbilityCancelClasses, list) && list.data == hold.block;
+    return Read(hold.row + facts::kAbilityCancelClasses, list) && list.data == hold.block && list.num == 2;
 }
 bool HoldsMine(const PressBuffer& buffer) noexcept
 {
@@ -615,9 +623,15 @@ void PutIn(Hit& hit, const Found& found, const Wanted&) noexcept
                        platform::NameOrBits(hit.twin));
 }
 
-/// The throw's ability row admitted by its own class and the early class while it is the melee hold: its one class saved
-/// first (a row with another list is left alone), the mod's two-class list in a block allocated once.
-void PutIn(HoldClasses& hold, const Found& found, const Wanted&) noexcept
+/// What the throw's second class is for, for the log.
+const wchar_t* ThrowSecondText(std::uint8_t second) noexcept
+{
+    return second == facts::kCancelHoldEarly ? L"while it is the melee hold" : L"after the slam lands in ranged mode";
+}
+
+/// The throw's ability row admitted by its own class and the mode's second class: its one class saved first (a row with
+/// another list is left alone), the mod's two-class list in a block allocated once.
+void PutIn(HoldClasses& hold, const Found& found, const Wanted& wanted) noexcept
 {
     std::uint8_t* const row = found.row;
     std::uint8_t        own = 0;
@@ -636,7 +650,7 @@ void PutIn(HoldClasses& hold, const Found& found, const Wanted&) noexcept
             return;
         }
     }
-    const std::array<std::uint8_t, 2> both{own, facts::kCancelHoldEarly};
+    const std::array<std::uint8_t, 2> both{own, wanted.throwSecondClass};
     const GameArray                   list{hold.block, 2, 2};
     if (!platform::WriteGuarded(hold.block, both.data(), both.size()) ||
         !platform::WriteGuarded(row + facts::kAbilityCancelClasses, &list, sizeof(list)))
@@ -646,8 +660,10 @@ void PutIn(HoldClasses& hold, const Found& found, const Wanted&) noexcept
         return;
     }
     Settle(hold, found);
-    platform::LogDebug(L"sonon moves: {} admitted by classes {} and {} while it is the melee hold", platform::NameOrBits(hold.name),
-                       own, facts::kCancelHoldEarly);
+    hold.own    = own;
+    hold.second = wanted.throwSecondClass;
+    platform::LogDebug(L"sonon moves: {} admitted by classes {} and {} {}", platform::NameOrBits(hold.name), own, hold.second,
+                       ThrowSecondText(hold.second));
 }
 
 /// An ability row with the press buffer of his Synergy finisher's row: the game's saved first (a row with a buffer of
@@ -714,7 +730,16 @@ void FollowPicks(Staff& staff, const Wanted& wanted) noexcept
     }
 }
 void FollowPicks(Hit&, const Wanted&) noexcept {}
-void FollowPicks(HoldClasses&, const Wanted&) noexcept {}
+void FollowPicks(HoldClasses& hold, const Wanted& wanted) noexcept
+{
+    if (hold.second != wanted.throwSecondClass &&
+        platform::WriteGuarded(hold.block + 1, &wanted.throwSecondClass, sizeof(wanted.throwSecondClass)))
+    {
+        hold.second = wanted.throwSecondClass;
+        platform::LogDebug(L"sonon moves: {} admitted by classes {} and {} {}", platform::NameOrBits(hold.name), hold.own,
+                           hold.second, ThrowSecondText(hold.second));
+    }
+}
 void FollowPicks(PressBuffer&, const Wanted&) noexcept {}
 
 /// One row's tick: released when lost, looked up (at once while out, every kRefindTicks while in), put back when
@@ -772,6 +797,7 @@ void ReleaseAll(const wchar_t* why) noexcept
     {
         Release(buffer);
     }
+    Release(g_flurryBuffer);
     if (!g_in)
     {
         return;
@@ -844,12 +870,12 @@ void KeepWhile(Row& spot, bool want, const Wanted& wanted, bool refind) noexcept
 }
 
 /// The rows that make the hold come out mid-combo, while the staffs' rows are in with his own combo and the hold: the
-/// throw's second class only while it is the melee hold, the press buffers throughout.
-void KeepQueueIn(const Wanted& wanted, bool refind, bool staffsIn) noexcept
+/// throw's second class (the mode's), the press buffers throughout, and the row a press in his flurry resolves to only
+/// while the flurry (`running`) runs with a finisher after it.
+void KeepQueueIn(const Wanted& wanted, bool refind, bool staffsIn, std::uint64_t running) noexcept
 {
     const bool queue = staffsIn && g_abilityTables != nullptr && wanted.rangedStep != 0 && g_queue.load(std::memory_order_relaxed);
-    KeepWhile(g_holdClasses, queue && !g_ranged && platform::FindNameOnce(g_holdClasses.name, facts::kSononRangedStep) != 0,
-              wanted, refind);
+    KeepWhile(g_holdClasses, queue && platform::FindNameOnce(g_holdClasses.name, facts::kSononRangedStep) != 0, wanted, refind);
     for (std::size_t i = 0; i < g_pressBuffers.size(); ++i)
     {
         PressBuffer& buffer = g_pressBuffers[i];
@@ -858,10 +884,16 @@ void KeepQueueIn(const Wanted& wanted, bool refind, bool staffsIn) noexcept
                       platform::FindNameOnce(buffer.twin, facts::kSononBufferTwin) != 0,
                   wanted, refind);
     }
+    KeepWhile(g_flurryBuffer,
+              queue && wanted.finisher != 0 && running != 0 && running == wanted.ownSecond &&
+                  platform::FindNameOnce(g_flurryBuffer.name, facts::kSononFlurryPressRow) != 0 &&
+                  platform::FindNameOnce(g_flurryBuffer.twin, facts::kSononBufferTwin) != 0,
+              wanted, refind);
 }
 
-/// Each staff's, hit's and queue row in, kept in, or followed to another table, with this tick's values.
-void KeepIn(const Wanted& wanted) noexcept
+/// Each staff's, hit's and queue row in, kept in, or followed to another table, with this tick's values and the move
+/// that runs.
+void KeepIn(const Wanted& wanted, std::uint64_t running) noexcept
 {
     const bool refind = g_ticks++ % kRefindTicks == 0;
     bool       anyIn  = false;
@@ -870,7 +902,7 @@ void KeepIn(const Wanted& wanted) noexcept
         anyIn = KeepRow(staff, wanted, refind) || anyIn;
     }
     KeepHitsIn(wanted, refind);
-    KeepQueueIn(wanted, refind, anyIn);
+    KeepQueueIn(wanted, refind, anyIn, running);
     if (anyIn && !g_in)
     {
         const std::wstring own =
@@ -1229,6 +1261,7 @@ void Tick() noexcept
     {
         wanted.charge = g_ranged ? wanted.meleeReturn : wanted.rangedStep;
     }
+    wanted.throwSecondClass = g_ranged ? facts::kCancelSlamFollowUp : facts::kCancelHoldEarly;
     Step                step{wanted.ground, 0};
     if (g_ranged)
     {
@@ -1239,7 +1272,7 @@ void Tick() noexcept
         step = OwnStep(wanted, sonon, running);
     }
     wanted.ground = step.first;
-    KeepIn(wanted);
+    KeepIn(wanted, running);
     if (g_in && wanted.valid)
     {
         FollowMove(sonon, running, step);
