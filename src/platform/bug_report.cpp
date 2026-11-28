@@ -1,6 +1,7 @@
 #include "platform/bug_report.h"
 
 #include "control/registry.h"
+#include "platform/local_time.h"
 #include "platform/log.h"
 #include "platform/log_file.h"
 #include "platform/module_folder.h"
@@ -319,13 +320,11 @@ void Add(Report& report, const fs::path& path, const std::string& name)
     ++report.missed;
 }
 
-/// "YYYY.MM.DD-HH-MM-SS" now, in UTC.
+/// "YYYY.MM.DD-HH-MM-SS" now, in local time.
 std::wstring NowStamp()
 {
-    SYSTEMTIME utc{};
-    GetSystemTime(&utc);
-    return std::format(L"{:04}.{:02}.{:02}-{:02}-{:02}-{:02}", utc.wYear, utc.wMonth, utc.wDay, utc.wHour, utc.wMinute,
-                       utc.wSecond);
+    const auto now = local_time::Now();
+    return std::format(L"{:04}.{:02}.{:02}-{:02}-{:02}-{:02}", now.year, now.month, now.day, now.hour, now.minute, now.second);
 }
 
 /// Makes the report; the outcome for the player.
@@ -428,7 +427,8 @@ std::wstring Make()
     }
 
     const std::string summary =
-        Utf8(std::format(L"LocalSplitScreen v{} bug report, made {} UTC\n\nHolds:\n{}", g_version, stamp, report.contents));
+        Utf8(std::format(L"LocalSplitScreen v{} bug report, made {} local time ({})\n\nHolds:\n{}", g_version, stamp,
+                         local_time::UtcOffsetText(), report.contents));
     bool finished = mz_zip_writer_add_mem(&report.zip, "summary.txt", summary.data(), summary.size(),
                                           MZ_DEFAULT_COMPRESSION) &&
                     mz_zip_writer_finalize_archive(&report.zip);

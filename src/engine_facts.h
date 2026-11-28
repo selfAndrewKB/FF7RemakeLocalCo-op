@@ -2205,6 +2205,17 @@ inline constexpr std::uint32_t  kEquipChargeAttack       = 0x188;
 inline constexpr std::uint32_t  kEquipChargeAttackAway   = 0x190;
 inline constexpr std::uint32_t  kBattleCompAttackHeld    = 0xCEF;
 inline constexpr std::uint32_t  kBattleCompChargeFired   = 0xCF8;
+/// What decides whether a hold fires, for the log: the combo count (u8; the hold's timer runs only while it is 1 or more,
+/// and a Triangle move, command or ability resets it to 0) and the hold's timer (float, seconds; zeroed by the release and
+/// an action-state change) (research/RE-sonon-hold-attack.md 2.3, RE-sonon-hold-queue.md 1). [CONFIRMED code]
+inline constexpr std::uint32_t  kBattleCompComboCount    = 0xCEC;
+inline constexpr std::uint32_t  kBattleCompHoldTimer     = 0xCF4;
+/// The battle component's one waiting press: its kind (i32; 0 none, 1 Square, 2 and 3 a dodge, 4 Triangle, 5 a command)
+/// and the seconds it still waits (float). A press is kept only while no other waits, so a dodge or a Triangle pressed
+/// first takes the place of a Square pressed after it (BattlePlayerComp_AttackBegin_Vt3F8, TickInputBuffer;
+/// research/RE-sonon-hold-queue.md 5). [CONFIRMED code]
+inline constexpr std::uint32_t  kBattleCompPressWaiting  = 0x130;
+inline constexpr std::uint32_t  kBattleCompPressWaitLeft = 0x134;
 /// His hold-Square switch between melee and ranged attacks: in melee the hold throws and his Square then throws (the
 /// throw's own name rule restarts it each press); in ranged mode the hold lunges back in and his own combo returns.
 inline constexpr const wchar_t* kSononRangedStep         = L"PC0006_00_CCAtk_NWe001";
@@ -2225,16 +2236,17 @@ inline constexpr std::uint32_t  kAbilityCancelClasses    = 0x68;
 ///   from its first frame (the lunge opens the throw's own 20 at 0.457 s), so the hold fires 0.6 s after the press; in
 ///   ranged mode the throw keeps its one class, else a press would cut each throw (the lunge, the ranged hold row, is
 ///   class 15 already);
-/// - the press buffer of the rows a press resolves to (his first step in melee, the throw in ranged mode) as long as
-///   his Synergy finisher's row keeps a press, so a press anywhere in a move (the kick, a throw, the slam's end, an
-///   ability) starts the next swing as soon as the move admits one. The hold counts only during a swing and an
-///   action-state change resets it, but a swing that follows a swing changes no state: the hold then runs on and fires
-///   0.6 s after the press, where the kick (0.9 s) or a throw (0.83 s) ends before that. A later press does not renew a
-///   pending buffer, so the buffer must outlast the move's first part (the kick admits a swing at 0.7 s, a throw at
-///   0.51 s).
+/// - the press buffer of every row a press resolves to (each step of his own combo, whichever opener and finisher are
+///   picked, and the throw in ranged mode) as long as his Synergy finisher's row keeps a press, so a press anywhere in a
+///   move (the lunge, the kick, a throw, the slam's end, an ability) starts the next swing as soon as the move admits
+///   one. The hold counts only during a swing and an action-state change resets it, but a swing that follows a swing
+///   changes no state: the hold then runs on and fires 0.6 s after the press, where the move would end before that. A
+///   later press does not renew a pending buffer, so the buffer must outlast the move's first part (the lunge admits
+///   the strike at 0.457 s, the kick a swing at 0.7 s, a throw at 0.51 s).
 /// (research/RE-sonon-hold-queue.md 3-6) [CONFIRMED code + data; the feel ASSUMPTION]
 inline constexpr std::uint8_t   kCancelHoldEarly         = 15;
-inline constexpr std::array<const wchar_t*, 2> kSononBufferRows{kSononOwnFirstStep, kSononRangedStep};
+inline constexpr std::array<const wchar_t*, 6> kSononBufferRows{
+    kSononOwnFirstStep, kSononOwnSecondStep, kSononOpeners[0], kSononOpenerFollowUp, kSononFinishers[0], kSononRangedStep};
 inline constexpr const wchar_t* kSononBufferTwin         = L"PC0006_00_SPCCAtk001_S";
 /// The BattleDamageSource rows: three slots searched by the same lookup as the Equipment rows. A hit gives its attacker
 /// ATB when the row's hit-bonus type is 4, by the row's amount (i32), scaled by the game (bars filled, Haste, Slow, the

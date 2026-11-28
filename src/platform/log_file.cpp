@@ -1,5 +1,6 @@
 #include "platform/log_file.h"
 
+#include "platform/local_time.h"
 #include "platform/log_file_rules.h"
 #include "platform/module_folder.h"
 
@@ -55,26 +56,48 @@ std::vector<std::wstring> NamesIn(const std::filesystem::path& folder)
     return names;
 }
 
-/// Appends "now" in UTC as UE4SS stamps a line: "[YYYY-MM-DD HH:MM:SS.fffffff] ".
+/// Appends "now" in local time as UE4SS stamps a line: "[YYYY-MM-DD HH:MM:SS.fffffff] ".
 void AppendStamp(std::string& out)
 {
-    FILETIME now{};
-    GetSystemTimePreciseAsFileTime(&now);
-    SYSTEMTIME utc{};
-    FileTimeToSystemTime(&now, &utc);
-    const auto ticks = ((static_cast<std::uint64_t>(now.dwHighDateTime) << 32) | now.dwLowDateTime) % 10'000'000;
-    std::format_to(std::back_inserter(out), "[{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:07}] ", utc.wYear, utc.wMonth,
-                   utc.wDay, utc.wHour, utc.wMinute, utc.wSecond, ticks);
+    const auto now = local_time::Now();
+    std::format_to(std::back_inserter(out), "[{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:07}] ", now.year, now.month, now.day,
+                   now.hour, now.minute, now.second, now.ticks);
 }
 
-/// The session's start as a name stamp: YYYYMMDDHHMMSS in UTC. A clock set back between sessions makes a newer file sort
-/// as older, so it may be the one a later session deletes; nothing worse.
+/// The session's start as a name stamp: YYYYMMDDHHMMSS in local time. A clock set back between sessions (the end of
+/// daylight saving time too) makes a newer file sort as older, so it may be the one a later session deletes; nothing
+/// worse.
 std::uint64_t NameStamp()
 {
-    SYSTEMTIME utc{};
-    GetSystemTime(&utc);
-    return ((static_cast<std::uint64_t>(utc.wYear) * 100 + utc.wMonth) * 100 + utc.wDay) * 1'000'000 +
-           (static_cast<std::uint64_t>(utc.wHour) * 100 + utc.wMinute) * 100 + utc.wSecond;
+    const auto now = local_time::Now();
+    return ((static_cast<std::uint64_t>(now.year) * 100 + now.month) * 100 + now.day) * 1'000'000 +
+           (static_cast<std::uint64_t>(now.hour) * 100 + now.minute) * 100 + now.second;
+}
+
+/// One line to the file, stamped; a failed write closes the file and says so in the note.
+void WriteLine(State& s, std::wstring_view line)
+{
+    s.bytes.clear();
+    AppendStamp(s.bytes);
+    const int wide = static_cast<int>(line.size());
+    const int size = wide == 0 ? 0 : WideCharToMultiByte(CP_UTF8, 0, line.data(), wide, nullptr, 0, nullptr, nullptr);
+    const auto at  = s.bytes.size();
+    s.bytes.resize(at + static_cast<std::size_t>(size));
+    if (size > 0 && WideCharToMultiByte(CP_UTF8, 0, line.data(), wide, s.bytes.data() + at, size, nullptr, nullptr) != size)
+    {
+        s.bytes.resize(at);
+        s.bytes += "(a line could not be encoded)";
+    }
+    s.bytes += '\n';
+    DWORD written = 0;
+    if (!WriteFile(s.file, s.bytes.data(), static_cast<DWORD>(s.bytes.size()), &written, nullptr) || written != s.bytes.size())
+    {
+        // A full disk or a lost drive: the file stops, said once in UE4SS.log; the log goes on there.
+        const DWORD error = GetLastError();
+        CloseHandle(s.file);
+        s.file = INVALID_HANDLE_VALUE;
+        s.note = std::format(L"log file: STOPPED (a write failed: error {}); the log goes on in UE4SS.log alone", error);
+    }
 }
 
 /// Makes the session's file: the folder, the older files beyond the newest kKeep - 1 deleted, then a new name (the
@@ -144,33 +167,15 @@ void Write(std::wstring_view line) noexcept
         if (!s.tried)
         {
             Open(s);
+            if (s.file != INVALID_HANDLE_VALUE)
+            {
+                WriteLine(s, std::format(L"times in this log are this computer's local time, {} at its start",
+                                         local_time::UtcOffsetText()));
+            }
         }
-        if (s.file == INVALID_HANDLE_VALUE)
+        if (s.file != INVALID_HANDLE_VALUE)
         {
-            return;
-        }
-        s.bytes.clear();
-        AppendStamp(s.bytes);
-        const int wide = static_cast<int>(line.size());
-        const int size = wide == 0 ? 0 : WideCharToMultiByte(CP_UTF8, 0, line.data(), wide, nullptr, 0, nullptr, nullptr);
-        const auto at  = s.bytes.size();
-        s.bytes.resize(at + static_cast<std::size_t>(size));
-        if (size > 0 &&
-            WideCharToMultiByte(CP_UTF8, 0, line.data(), wide, s.bytes.data() + at, size, nullptr, nullptr) != size)
-        {
-            s.bytes.resize(at);
-            s.bytes += "(a line could not be encoded)";
-        }
-        s.bytes += '\n';
-        DWORD written = 0;
-        if (!WriteFile(s.file, s.bytes.data(), static_cast<DWORD>(s.bytes.size()), &written, nullptr) ||
-            written != s.bytes.size())
-        {
-            // A full disk or a lost drive: the file stops, said once in UE4SS.log; the log goes on there.
-            const DWORD error = GetLastError();
-            CloseHandle(s.file);
-            s.file = INVALID_HANDLE_VALUE;
-            s.note = std::format(L"log file: STOPPED (a write failed: error {}); the log goes on in UE4SS.log alone", error);
+            WriteLine(s, line);
         }
     }
     catch (...)

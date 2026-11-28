@@ -17,9 +17,9 @@
 //   - with his own combo, a hold-Square attack (`sonon.hold`): the game starts it once per hold; when it fires, his
 //     Square switches between melee (his own combo, the hold throws) and ranged (the throw, the hold lunges back). To
 //     come out mid-combo as Cloud's and Tifa's holds do (`sonon.queue`), the throw's ability row is also admitted by the
-//     class his combo steps open early while it is the melee hold, and the rows a press resolves to (his first step,
-//     the throw) keep a press as long as his Synergy finisher's row does, so a press anywhere in a move starts the next
-//     swing as soon as the move admits one and the hold runs on through it.
+//     class his combo steps open early while it is the melee hold, and every row a press resolves to (each step of his
+//     own combo, the throw) keeps a press as long as his Synergy finisher's row does, so a press anywhere in a move
+//     starts the next swing as soon as the move admits one and the hold runs on through it.
 // His Synergy hits carry no ATB in the game's data, so while a player holds him their damage-source rows earn what a
 // hit of his own earns (facts::kSononHitBonusTwins, the amount read from the twin's row; `sonon.hits`); the game's own
 // hit code scales and adds it.
@@ -33,8 +33,9 @@
 // table still holds it; a row already carrying the mod's combos is never saved as the game's. A lookup that faults
 // decides nothing on that tick.
 // Logging: Info at each apply and restore and at each switch of the hold's mode; Debug for each row, each move Sonon
-// starts while the rows are in (with his ATB and the digit set), each change of the chain the next press takes, and
-// each press and release of Square.
+// starts while the rows are in (with his ATB and the digit set), each change of the chain the next press takes, each
+// press and release of Square, and a hold not fired 0.65 s after its press (both with the running move, the action
+// state, the combo count, the hold's timer, the open cancel classes and the press the game keeps waiting).
 // Game thread (Tick); the console's settings are atomics.
 
 namespace lss::platform {

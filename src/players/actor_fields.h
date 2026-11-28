@@ -51,24 +51,43 @@ inline std::optional<float> BattleAtb(const void* character) noexcept
     return atb;
 }
 
-/// The first of `wanted` (in its order) that the running ability's opened cancel windows hold now; none with no
-/// component, no window open or a fault.
-inline std::optional<std::uint8_t> OpenCancelHeld(const void* character, std::span<const std::uint8_t> wanted) noexcept
+/// The cancel classes the running ability's opened windows hold now (the first 64, far more than one animation opens).
+struct OpenClasses
 {
-    constexpr std::size_t kRead = 64;  // far more classes than one animation opens
-    platform::GameArray   open;
-    const auto*           comp = BattleComponent(character);
+    std::array<std::uint8_t, 64> classes{};
+    std::size_t                  count = 0;
+
+    std::span<const std::uint8_t> Held() const noexcept { return std::span(classes).first(count); }
+};
+
+/// The running ability's open cancel classes; none with no component, no window open or a fault.
+inline std::optional<OpenClasses> OpenCancels(const void* character) noexcept
+{
+    platform::GameArray open;
+    const auto*         comp = BattleComponent(character);
     if (comp == nullptr || !platform::Read(comp + facts::kBattleCompOpenCancels, open) || open.data == nullptr || open.num <= 0)
     {
         return std::nullopt;
     }
-    std::array<std::uint8_t, kRead> classes{};
-    const std::size_t               count = std::min(static_cast<std::size_t>(open.num), kRead);
-    if (!platform::CopyGuarded(classes.data(), open.data, count))
+    OpenClasses read;
+    read.count = std::min(static_cast<std::size_t>(open.num), read.classes.size());
+    if (!platform::CopyGuarded(read.classes.data(), open.data, read.count))
     {
         return std::nullopt;
     }
-    const auto held = std::span(classes).first(count);
+    return read;
+}
+
+/// The first of `wanted` (in its order) that the running ability's opened cancel windows hold now; none with no
+/// component, no window open or a fault.
+inline std::optional<std::uint8_t> OpenCancelHeld(const void* character, std::span<const std::uint8_t> wanted) noexcept
+{
+    const auto open = OpenCancels(character);
+    if (!open)
+    {
+        return std::nullopt;
+    }
+    const auto held = open->Held();
     for (const std::uint8_t cls : wanted)
     {
         if (std::find(held.begin(), held.end(), cls) != held.end())

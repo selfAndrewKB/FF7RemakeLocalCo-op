@@ -39,6 +39,21 @@ constexpr std::size_t kHits        = facts::kSononHitBonusTwins.size();
 constexpr std::size_t kChoices     = 5;  // at most this many options per choice
 constexpr std::size_t kNamePrefix  = std::wstring_view(L"PC0006_00_").size();  // the console's words drop it
 constexpr unsigned    kRefindTicks = 60;  // rows that are in are looked up again this often (another table may cover them)
+constexpr std::uint64_t kHoldLateMs = 650;  // the game's 0.6 s hold time and a few frames: a hold not fired by then is logged
+
+static_assert([] {
+    for (std::size_t i = 0; i < facts::kSononBufferRows.size(); ++i)
+    {
+        for (std::size_t j = i + 1; j < facts::kSononBufferRows.size(); ++j)
+        {
+            if (std::wstring_view(facts::kSononBufferRows[i]) == facts::kSononBufferRows[j])
+            {
+                return false;  // a second spot on one row would save the mod's value as the game's
+            }
+        }
+    }
+    return true;
+}());
 
 bool         g_installed    = false;
 FindRowFn    g_findRow      = nullptr;
@@ -192,6 +207,7 @@ bool                       g_ranged      = false;  // the hold switched his Squa
 bool                       g_lastHeld    = false;  // Square was held at the last tick
 bool                       g_lastFired   = false;  // the hold attack had fired at the last tick
 bool                       g_holdUsed    = false;  // this hold already switched the mode (until Square is let go)
+bool                       g_holdLateSaid = false;  // this hold was logged as not fired in time (until Square is let go)
 std::uint64_t              g_lastHoldRun = 0;      // the running ability the hold saw at the last tick
 std::uint64_t              g_lastMove    = 0;      // Sonon's running ability last followed while the rows are in
 std::uint8_t               g_lastDigit   = 0;      // and the next-step digit it was followed with
@@ -209,9 +225,10 @@ void ForgetMoves() noexcept
     g_lastDigit = 0;
     g_lastFirst = 0;
     g_lastWhy   = L"";
-    g_ranged    = false;
-    g_lastHeld  = false;
-    g_heldSince = 0;
+    g_ranged       = false;
+    g_lastHeld     = false;
+    g_heldSince    = 0;
+    g_holdLateSaid = false;
 }
 
 /// This tick's picks and the names the rows need now (the staffs and the picked options), found; false while the engine
@@ -879,10 +896,60 @@ std::uint64_t SteadyMilliseconds() noexcept
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
 }
 
-/// The hold: Square's held byte and the hold attack's fired byte, each edge logged while the rows are in. When the hold
-/// attack the mod named starts (the fired byte rising, or that move starting while Square is held, as an action-state
-/// change may clear the byte before this tick reads it), his Square switches between melee and ranged attacks, once per
-/// hold. Back to melee without the switch.
+/// The press the battle component keeps waiting, for the log.
+std::wstring WaitingText(const std::uint8_t* comp)
+{
+    std::int32_t kind = 0;
+    float        left = 0.0f;
+    if (!Read(comp + facts::kBattleCompPressWaiting, kind) || !Read(comp + facts::kBattleCompPressWaitLeft, left))
+    {
+        return L"the waiting press unread";
+    }
+    switch (kind)
+    {
+    case 0: return L"no press waits";
+    case 1: return std::format(L"a Square press waits ({:.2f} s left)", left);
+    case 2:
+    case 3: return std::format(L"a dodge waits ({:.2f} s left)", left);
+    case 4: return std::format(L"a Triangle press waits ({:.2f} s left)", left);
+    case 5: return std::format(L"a command waits ({:.2f} s left)", left);
+    default: return std::format(L"a press of kind {} waits ({:.2f} s left)", kind, left);
+    }
+}
+
+/// What decides whether the hold fires, for the Debug log: the running move, the action state, the combo count, the
+/// hold's timer, the open cancel classes and the waiting press. Built only while Debug lines are written.
+std::wstring HoldText(const void* sonon, std::uint64_t running)
+{
+    const auto* comp = players::actor_fields::BattleComponent(sonon);
+    if (!platform::Enabled(platform::Level::Debug) || comp == nullptr)
+    {
+        return {};
+    }
+    std::uint8_t state = 0, count = 0;
+    float        timer = 0.0f;
+    if (!Read(comp + facts::kBattleCompActionState, state) || !Read(comp + facts::kBattleCompComboCount, count) ||
+        !Read(comp + facts::kBattleCompHoldTimer, timer))
+    {
+        return L"the hold's fields unread";
+    }
+    std::wstring open;
+    if (const auto classes = players::actor_fields::OpenCancels(sonon))
+    {
+        for (const std::uint8_t cls : classes->Held())
+        {
+            open += std::format(L"{}{}", open.empty() ? L"" : L" ", cls);
+        }
+    }
+    return std::format(L"running {}, action state {}, combo count {}, hold timer {:.2f} s, open cancel classes [{}], {}",
+                       platform::NameOrBits(running), state, count, timer, open, WaitingText(comp));
+}
+
+/// The hold: Square's held byte and the hold attack's fired byte, each edge logged while the rows are in, and a hold not
+/// fired 0.65 s after the press logged once with what decides it. When the hold attack the mod named starts (the fired
+/// byte rising, or that move starting while Square is held, as an action-state change may clear the byte before this
+/// tick reads it), his Square switches between melee and ranged attacks, once per hold. Back to melee without the
+/// switch.
 void FollowHold(const void* sonon, const Wanted& wanted, std::uint64_t running) noexcept
 {
     const auto*  comp  = players::actor_fields::BattleComponent(sonon);
@@ -903,12 +970,21 @@ void FollowHold(const void* sonon, const Wanted& wanted, std::uint64_t running) 
         g_heldSince = isHeld ? now : 0;
         if (g_in)
         {
-            platform::LogDebug(L"sonon moves: Square {}", isHeld ? L"held" : L"let go");
+            platform::LogDebug(L"sonon moves: Square {}{}{}", isHeld ? L"held" : L"let go", isHeld ? L": " : L"",
+                               isHeld ? HoldText(sonon, running) : std::wstring{});
         }
     }
     if (!isHeld)
     {
-        g_holdUsed = false;
+        g_holdUsed     = false;
+        g_holdLateSaid = false;
+    }
+    else if (g_in && wanted.rangedStep != 0 && !g_holdUsed && !g_holdLateSaid && !rose && !began && g_heldSince != 0 &&
+             now - g_heldSince >= kHoldLateMs)
+    {
+        g_holdLateSaid = true;
+        platform::LogDebug(L"sonon moves: the hold has not fired {:.2f} s after the press: {}",
+                           static_cast<double>(now - g_heldSince) / 1000.0, HoldText(sonon, running));
     }
     if (g_in && wanted.rangedStep != 0 && !g_holdUsed && (rose || began))
     {

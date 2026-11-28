@@ -72,6 +72,7 @@ add_library(LocalSplitScreen SHARED
     src/platform/instruction_patch.cpp
     src/platform/log.cpp
     src/platform/log_file.cpp
+    src/platform/local_time.cpp
     src/platform/bug_report.cpp
     src/platform/module_folder.cpp
     third_party/miniz/miniz.c

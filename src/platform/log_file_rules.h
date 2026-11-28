@@ -1,8 +1,8 @@
 #pragma once
 
 // The log files' names and their cycling (platform/log_file.h), as pure rules: a name is
-// "LocalSplitScreen-YYYYMMDD-HHMMSS.log" in UTC, or "LocalSplitScreen-YYYYMMDD-HHMMSS-N.log" for a later session started
-// in the same second (N from 2 to 99, no leading zero), exactly as NameOf writes them. Anything else in the folder is
+// "LocalSplitScreen-YYYYMMDD-HHMMSS.log" in local time, or "LocalSplitScreen-YYYYMMDD-HHMMSS-N.log" for a later session
+// started in the same second (N from 2 to 99, no leading zero), exactly as NameOf writes them. Anything else in the folder is
 // never one of them, so never deleted. The newest are the greatest (time, N) pairs.
 
 #include <algorithm>
@@ -20,7 +20,7 @@ inline constexpr std::wstring_view kPrefix    = L"LocalSplitScreen-";
 inline constexpr std::wstring_view kExtension = L".log";
 inline constexpr std::uint32_t     kMaxSecond = 99;  // the most sessions one second may name
 
-/// A log file's place in time: its UTC stamp (YYYYMMDDHHMMSS as a number) and its same-second number (1 without one).
+/// A log file's place in time: its local stamp (YYYYMMDDHHMMSS as a number) and its same-second number (1 without one).
 struct Key
 {
     std::uint64_t stamp  = 0;

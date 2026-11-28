@@ -1,13 +1,14 @@
 #pragma once
 
 // "Save bug report": one zip a player attaches to a bug report,
-// Mods/LocalSplitScreen/reports/report-YYYY.MM.DD-HH-MM-SS.zip (UTC), made on a thread of its own. It holds:
+// Mods/LocalSplitScreen/reports/report-YYYY.MM.DD-HH-MM-SS.zip (local time), made on a thread of its own. It holds:
 // - the newest five of the mod's own log files (platform/log_file.h), the current session's among them;
 // - the mod's settings file, UE4SS's settings file and its mod list;
 // - the newest UE4SS crash dump (ue4ss/crash_*.dmp) and the newest of the game's own crash reports (a folder in
 //   Documents/My Games/<the game>/Saved/Crashes), each only if it was written after the oldest log in the zip began,
 //   so a dump always belongs to a session the zip holds; nothing else is searched;
-// - a short summary: the mod's version, when the report was made, and what it holds.
+// - a short summary: the mod's version, when the report was made (local time, with the zone's distance from UTC), and
+//   what it holds.
 // Text files (logs, settings, a crash report's context) carry the player's profile folder as %USERPROFILE%, a Documents
 // folder outside it as %DOCUMENTS%, and the user's and computer's names in a crash report's fields as placeholders;
 // any other file (a dump: memory) goes in as it is. The zip is written under a .part name and renamed when complete, so
