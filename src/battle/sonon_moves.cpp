@@ -13,6 +13,8 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -49,6 +51,9 @@ void* const* g_damageTables = nullptr;  // the damage-source rows' three slots (
 std::atomic<bool> g_on{true};    // the console's (any thread); the rows follow it on the game thread
 std::atomic<bool> g_hold{true};  // the console's: holding Square switches between melee and ranged attacks
 std::atomic<bool> g_hits{true};  // the console's: his Synergy hits earn ATB
+std::atomic<bool> g_queue{true};  // the console's: the hold comes out mid-combo and a late press is queued
+
+void* const* g_abilityTables = nullptr;  // the ability rows' three slots (null: the hold keeps the game's timing)
 
 /// One of the console's choices (the ground combo, its opener and finisher, the aerial combo, the Triangle move): its options
 /// (ability names, the first the default), the one picked (any thread), and the engine's names once found (game thread).
@@ -150,6 +155,21 @@ struct Hit : Spot
     std::int32_t  amount = 0, wrote = 0;
 };
 
+/// The throw's ability row while it is his melee hold: its own cancel classes saved, and the mod's two-class list (a
+/// block of the game's allocator; while the row is in, the row owns it).
+struct HoldClasses : Spot
+{
+    GameArray     classes;
+    std::uint8_t* block = nullptr;
+};
+
+/// His first step's ability row with a press buffer as long as Yuffie's first step's: the game's buffer and the mod's.
+struct PressBuffer : Spot
+{
+    std::uint64_t twin  = 0;
+    float         saved = 0.0f, wrote = 0.0f;
+};
+
 /// A row as the game's lookup finds it: `read` false when a lookup faulted (nothing is decided on this tick).
 struct Found
 {
@@ -162,8 +182,11 @@ struct Found
 // Game thread.
 std::array<Staff, kStaffs> g_staffs;
 std::array<Hit, kHits>     g_hitRows;
+HoldClasses                g_holdClasses;
+PressBuffer                g_pressBuffer;
 bool                       g_in          = false;  // at least one staff row holds the mod's values
 bool                       g_hitsIn      = false;  // at least one hit row holds the mod's values
+std::uint64_t              g_heldSince   = 0;      // when Square was last pressed and held (steady-clock ms; 0 not held)
 bool                       g_ranged      = false;  // the hold switched his Square to ranged attacks
 bool                       g_lastHeld    = false;  // Square was held at the last tick
 bool                       g_lastFired   = false;  // the hold attack had fired at the last tick
@@ -186,6 +209,8 @@ void ForgetMoves() noexcept
     g_lastFirst = 0;
     g_lastWhy   = L"";
     g_ranged    = false;
+    g_lastHeld  = false;
+    g_heldSince = 0;
 }
 
 /// This tick's picks and the names the rows need now (the staffs and the picked options), found; false while the engine
@@ -332,6 +357,23 @@ void* const* TablesOf(const Hit&) noexcept
 {
     return g_damageTables;
 }
+void* const* TablesOf(const HoldClasses&) noexcept
+{
+    return g_abilityTables;
+}
+void* const* TablesOf(const PressBuffer&) noexcept
+{
+    return g_abilityTables;
+}
+
+/// A block of the game's allocator for a list the mod puts in a row (one u64, enough for either list); null if none.
+void* GameBlock() noexcept
+{
+    void* block = nullptr;
+    return platform::CallGuarded(g_alloc, block, std::uint64_t{sizeof(std::uint64_t)}, std::uint32_t{alignof(std::uint64_t)})
+               ? block
+               : nullptr;
+}
 
 /// The row the mod's values are in still lives: its table is still in its slot. A new table at the old address passes
 /// this; HoldsMine then tells it apart.
@@ -359,6 +401,16 @@ bool HoldsMine(const Hit& hit) noexcept
     return Read(hit.row + facts::kDamageHitBonusType, type) && type == facts::kHitBonusAtb &&
            Read(hit.row + facts::kDamageHitBonusAmount, amount) && amount == hit.wrote;
 }
+bool HoldsMine(const HoldClasses& hold) noexcept
+{
+    GameArray list;
+    return Read(hold.row + facts::kAbilityCancelClasses, list) && list.data == hold.block;
+}
+bool HoldsMine(const PressBuffer& buffer) noexcept
+{
+    float seconds = 0.0f;
+    return Read(buffer.row + facts::kAbilityInputBuffer, seconds) && seconds == buffer.wrote;
+}
 
 /// The game's values written back from the saved bytes.
 void WriteSaved(std::uint8_t* row, const Staff& staff) noexcept
@@ -375,13 +427,26 @@ void WriteSaved(std::uint8_t* row, const Hit& hit) noexcept
     platform::WriteGuarded(row + facts::kDamageHitBonusAmount, &hit.amount, sizeof(hit.amount));
     platform::WriteGuarded(row + facts::kDamageHitBonusType, &hit.type, sizeof(hit.type));
 }
+void WriteSaved(std::uint8_t* row, const HoldClasses& hold) noexcept
+{
+    platform::WriteGuarded(row + facts::kAbilityCancelClasses, &hold.classes, sizeof(hold.classes));
+}
+void WriteSaved(std::uint8_t* row, const PressBuffer& buffer) noexcept
+{
+    platform::WriteGuarded(row + facts::kAbilityInputBuffer, &buffer.saved, sizeof(buffer.saved));
+}
 
-/// What goes with a row the mod lets go of: a staff's block (the game frees it as its own), nothing for a hit.
+/// What goes with a row the mod lets go of: a block of the mod's (the game frees it as its own), nothing otherwise.
 void LetGo(Staff& staff) noexcept
 {
     staff.block = nullptr;
 }
+void LetGo(HoldClasses& hold) noexcept
+{
+    hold.block = nullptr;
+}
 void LetGo(Hit&) noexcept {}
+void LetGo(PressBuffer&) noexcept {}
 
 /// The row no longer the mod's to put back: its table left its slot or the game wrote the row.
 template <class Row>
@@ -460,14 +525,12 @@ void PutIn(Staff& staff, const Found& found, const Wanted& wanted) noexcept
     }
     if (staff.block == nullptr)
     {
-        void* block = nullptr;
-        if (!platform::CallGuarded(g_alloc, block, std::uint64_t{sizeof(std::uint64_t)}, std::uint32_t{alignof(std::uint64_t)}) ||
-            block == nullptr)
+        staff.block = static_cast<std::uint64_t*>(GameBlock());
+        if (staff.block == nullptr)
         {
             Refuse(staff, row, L"the game's allocator gave no block for its Triangle");
             return;
         }
-        staff.block = static_cast<std::uint64_t*>(block);
     }
     const std::uint8_t type = facts::kUniqueTypeAbility;
     const GameArray    list{staff.block, 1, 1};
@@ -509,7 +572,8 @@ void PutIn(Hit& hit, const Found& found, const Wanted&) noexcept
     const Found twin = Lookup(g_damageTables, hit.twin);
     if (!twin.read || twin.row == nullptr)
     {
-        return;  // looked up again next tick: the twin's table may load later
+        hit.unfound = true;  // looked up again at the next refind: the twin's table may load later
+        return;
     }
     std::uint8_t twinType   = 0;
     std::int32_t twinAmount = 0;
@@ -531,6 +595,79 @@ void PutIn(Hit& hit, const Found& found, const Wanted&) noexcept
     hit.wrote = twinAmount;
     platform::LogDebug(L"sonon moves: {} earns {} ATB a hit, as {}", platform::NameOrBits(hit.name), twinAmount,
                        platform::NameOrBits(hit.twin));
+}
+
+/// The throw's ability row admitted by its own class and the early class while it is the melee hold: its one class saved
+/// first (a row with another list is left alone), the mod's two-class list in a block allocated once.
+void PutIn(HoldClasses& hold, const Found& found, const Wanted&) noexcept
+{
+    std::uint8_t* const row = found.row;
+    std::uint8_t        own = 0;
+    if (!Read(row + facts::kAbilityCancelClasses, hold.classes) || hold.classes.data == nullptr || hold.classes.num != 1 ||
+        !Read(static_cast<const std::uint8_t*>(hold.classes.data), own))
+    {
+        Refuse(hold, row, L"its cancel classes are not the one class the research read");
+        return;
+    }
+    if (hold.block == nullptr)
+    {
+        hold.block = static_cast<std::uint8_t*>(GameBlock());
+        if (hold.block == nullptr)
+        {
+            Refuse(hold, row, L"the game's allocator gave no block for its classes");
+            return;
+        }
+    }
+    const std::array<std::uint8_t, 2> both{own, facts::kCancelHoldEarly};
+    const GameArray                   list{hold.block, 2, 2};
+    if (!platform::WriteGuarded(hold.block, both.data(), both.size()) ||
+        !platform::WriteGuarded(row + facts::kAbilityCancelClasses, &list, sizeof(list)))
+    {
+        WriteSaved(row, hold);
+        Refuse(hold, row, L"a write was refused; put back as the game had it");
+        return;
+    }
+    Settle(hold, found);
+    platform::LogDebug(L"sonon moves: {} admitted by classes {} and {} while it is the melee hold", platform::NameOrBits(hold.name),
+                       own, facts::kCancelHoldEarly);
+}
+
+/// His first step's ability row with the press buffer of Yuffie's first step: the game's saved first (a row with a buffer
+/// of its own is left alone, so the mod's value is never kept as the game's), the length read from her row.
+void PutIn(PressBuffer& buffer, const Found& found, const Wanted&) noexcept
+{
+    std::uint8_t* const row = found.row;
+    if (!Read(row + facts::kAbilityInputBuffer, buffer.saved))
+    {
+        Refuse(buffer, row, L"unreadable");
+        return;
+    }
+    if (buffer.saved != 0.0f)
+    {
+        Refuse(buffer, row, L"it has a press buffer of its own");
+        return;
+    }
+    const Found twin = Lookup(g_abilityTables, buffer.twin);
+    if (!twin.read || twin.row == nullptr)
+    {
+        buffer.unfound = true;  // looked up again at the next refind: her table may load later
+        return;
+    }
+    float seconds = 0.0f;
+    if (!Read(twin.row + facts::kAbilityInputBuffer, seconds) || !(seconds > 0.0f) || !std::isfinite(seconds))
+    {
+        Refuse(buffer, row, L"the row it borrows from has no press buffer");
+        return;
+    }
+    if (!platform::WriteGuarded(row + facts::kAbilityInputBuffer, &seconds, sizeof(seconds)))
+    {
+        Refuse(buffer, row, L"a write was refused");
+        return;
+    }
+    Settle(buffer, found);
+    buffer.wrote = seconds;
+    platform::LogDebug(L"sonon moves: {} keeps a press for {:.2f} s, as {}", platform::NameOrBits(buffer.name), seconds,
+                       platform::NameOrBits(buffer.twin));
 }
 
 /// A staff row that is in follows a changed pick (the console's, between ticks) or the hold's mode.
@@ -559,6 +696,8 @@ void FollowPicks(Staff& staff, const Wanted& wanted) noexcept
     }
 }
 void FollowPicks(Hit&, const Wanted&) noexcept {}
+void FollowPicks(HoldClasses&, const Wanted&) noexcept {}
+void FollowPicks(PressBuffer&, const Wanted&) noexcept {}
 
 /// One row's tick: released when lost, looked up (at once while out, every kRefindTicks while in), put back when
 /// another table now covers it, put in when found, and following the picks while in. Answers whether it is in.
@@ -610,6 +749,8 @@ void ReleaseHits(const wchar_t* why) noexcept
 void ReleaseAll(const wchar_t* why) noexcept
 {
     ReleaseHits(why);
+    Release(g_holdClasses);
+    Release(g_pressBuffer);
     if (!g_in)
     {
         return;
@@ -667,7 +808,34 @@ void KeepHitsIn(const Wanted& wanted, bool refind) noexcept
     g_hitsIn = anyIn;
 }
 
-/// Each staff's and hit's row in, kept in, or followed to another table, with this tick's values.
+/// A row kept in while `want`, put back otherwise.
+template <class Row>
+void KeepWhile(Row& spot, bool want, const Wanted& wanted, bool refind) noexcept
+{
+    if (want)
+    {
+        KeepRow(spot, wanted, refind);
+    }
+    else
+    {
+        Release(spot);
+    }
+}
+
+/// The two rows that make the hold come out mid-combo, while the staffs' rows are in with his own combo and the hold: the
+/// throw's second class only while it is the melee hold, his first step's press buffer throughout.
+void KeepQueueIn(const Wanted& wanted, bool refind, bool staffsIn) noexcept
+{
+    const bool queue = staffsIn && g_abilityTables != nullptr && wanted.rangedStep != 0 && g_queue.load(std::memory_order_relaxed);
+    KeepWhile(g_holdClasses, queue && !g_ranged && platform::FindNameOnce(g_holdClasses.name, facts::kSononRangedStep) != 0,
+              wanted, refind);
+    KeepWhile(g_pressBuffer,
+              queue && platform::FindNameOnce(g_pressBuffer.name, facts::kSononOwnFirstStep) != 0 &&
+                  platform::FindNameOnce(g_pressBuffer.twin, facts::kSononBufferTwin) != 0,
+              wanted, refind);
+}
+
+/// Each staff's, hit's and queue row in, kept in, or followed to another table, with this tick's values.
 void KeepIn(const Wanted& wanted) noexcept
 {
     const bool refind = g_ticks++ % kRefindTicks == 0;
@@ -677,6 +845,7 @@ void KeepIn(const Wanted& wanted) noexcept
         anyIn = KeepRow(staff, wanted, refind) || anyIn;
     }
     KeepHitsIn(wanted, refind);
+    KeepQueueIn(wanted, refind, anyIn);
     if (anyIn && !g_in)
     {
         const std::wstring own =
@@ -693,6 +862,13 @@ void KeepIn(const Wanted& wanted) noexcept
         ForgetMoves();
     }
     g_in = anyIn;
+}
+
+/// Milliseconds of the steady clock, for the hold's timing in the log.
+std::uint64_t SteadyMilliseconds() noexcept
+{
+    return static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
 }
 
 /// The hold: Square's held byte and the hold attack's fired byte, each edge logged while the rows are in. When the hold
@@ -713,9 +889,14 @@ void FollowHold(const void* sonon, const Wanted& wanted, std::uint64_t running) 
     const bool          rose   = fired != 0 && !g_lastFired;
     const std::uint64_t charge = g_ranged ? wanted.meleeReturn : wanted.rangedStep;
     const bool          began  = isHeld && running != g_lastHoldRun && charge != 0 && running == charge;
-    if (g_in && isHeld != g_lastHeld)
+    const std::uint64_t now = SteadyMilliseconds();
+    if (isHeld != g_lastHeld)
     {
-        platform::LogDebug(L"sonon moves: Square {}", isHeld ? L"held" : L"let go");
+        g_heldSince = isHeld ? now : 0;
+        if (g_in)
+        {
+            platform::LogDebug(L"sonon moves: Square {}", isHeld ? L"held" : L"let go");
+        }
     }
     if (!isHeld)
     {
@@ -725,7 +906,8 @@ void FollowHold(const void* sonon, const Wanted& wanted, std::uint64_t running) 
     {
         g_ranged   = !g_ranged;
         g_holdUsed = true;
-        platform::Log(L"sonon moves: the hold switches Sonon to {} attacks ({})", g_ranged ? L"ranged" : L"melee",
+        platform::Log(L"sonon moves: the hold switches Sonon to {} attacks, {:.2f} s after the press ({})", g_ranged ? L"ranged" : L"melee",
+                      g_heldSince != 0 ? static_cast<double>(now - g_heldSince) / 1000.0 : 0.0,
                       rose ? L"the hold attack fired" : L"the hold attack started while Square is held");
     }
     g_lastHeld    = isHeld;
@@ -855,6 +1037,9 @@ void RegisterCommands()
                    L"holding Square switches melee and ranged", L"no hold-Square attack");
     RegisterSwitch(L"sonon.hits", g_hits, L"a player's Sonon's Synergy hits earn ATB as his own hits do",
                    L"his Synergy hits earn ATB", L"his Synergy hits earn the game's (none)");
+    RegisterSwitch(L"sonon.queue", g_queue,
+                   L"a player's Sonon's hold comes out mid-combo and a late press is queued (with sonon.hold)",
+                   L"the hold comes out mid-combo, late presses queued", L"the game's hold timing and press buffer");
     RegisterChoice(L"sonon.ground", g_ground,
                    L"a player's Sonon's ground combo: Atk001 his own combo (with sonon.opener, sonon.finisher and sonon.hold), "
                    L"else the first step of a chain the game runs");
@@ -892,6 +1077,12 @@ bool Install(const platform::GameImage& image) noexcept
         platform::LogWarning(L"sonon moves: the damage-source rows are not where the research read; his Synergy hits earn the "
                              L"game's ATB (none)");
     }
+    const auto abilityTables = image.Rebase(facts::kAbilityTables, facts::kTableSlots * sizeof(void*));
+    if (!abilityTables)
+    {
+        platform::LogWarning(L"sonon moves: the ability rows are not where the research read; his hold keeps the game's timing");
+    }
+    g_abilityTables = abilityTables ? reinterpret_cast<void* const*>(*abilityTables) : nullptr;
     g_findRow      = reinterpret_cast<FindRowFn>(*findRow);
     g_alloc        = reinterpret_cast<AllocFn>(*alloc);
     g_free         = reinterpret_cast<FreeFn>(*release);
@@ -909,14 +1100,19 @@ bool Install(const platform::GameImage& image) noexcept
 void Remove() noexcept
 {
     ReleaseAll(L"the mod is removed");
+    // Put back above (an abandoned row took its block along): no row points at a block left here, so it is the mod's to free.
     for (Staff& staff : g_staffs)
     {
         if (staff.block != nullptr)
         {
-            // Put back above (an abandoned row took its block along): no row points at it, so it is the mod's to free.
             platform::CallGuarded(g_free, static_cast<void*>(staff.block));
             staff.block = nullptr;
         }
+    }
+    if (g_holdClasses.block != nullptr)
+    {
+        platform::CallGuarded(g_free, static_cast<void*>(g_holdClasses.block));
+        g_holdClasses.block = nullptr;
     }
     g_installed = false;
 }

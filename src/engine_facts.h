@@ -2213,6 +2213,24 @@ inline constexpr const wchar_t* kSononMeleeReturn        = L"PC0006_00_CCAtk001"
 /// cadence.md, RE-sonon-synergy-finisher.md 2.4). [CONFIRMED code]
 inline constexpr std::uint32_t  kBattleCompStats         = 0x5E8;
 inline constexpr std::uint32_t  kStatsAtbSlot            = 0x18 / 8;
+/// The BattleAbility rows: three slots searched by the same lookup as the Equipment rows. On a row, the press buffer
+/// (float, seconds; 0 takes the character's default, Sonon's 0.1 s) and the cancel classes (TArray<u8>: data, num, max;
+/// a move's gate reads [0] and [1] only and admits the row where the running move's open list holds 0 or either)
+/// (research/RE-sonon-hold-queue.md 2.1, 2.4, 5). [CONFIRMED code]
+inline constexpr std::uintptr_t kAbilityTables           = 0x14583B610;
+inline constexpr std::uint32_t  kAbilityInputBuffer      = 0x4C;
+inline constexpr std::uint32_t  kAbilityCancelClasses    = 0x68;
+/// His hold made to come out mid-combo, as Cloud's and Tifa's do (their steps open their hold row's class early):
+/// - in melee the throw, the hold row, is also admitted by class 15, which every move of his combo but the lunge opens
+///   from its first frame (the lunge opens the throw's own 20 at 0.457 s), so the hold fires 0.6 s after the press; in
+///   ranged mode the throw keeps its one class, else a press would cut each throw (the lunge, the ranged hold row, is
+///   class 15 already);
+/// - his first step's press buffer as long as Yuffie's first step's (read from her row), so a press late in the slam,
+///   an ability or the flurry queues the swing the hold then counts from (a Triangle or an ability leaves the combo
+///   count 0, and the hold counts only during a swing).
+/// (research/RE-sonon-hold-queue.md 3-6) [CONFIRMED code + data; the feel ASSUMPTION]
+inline constexpr std::uint8_t   kCancelHoldEarly         = 15;
+inline constexpr const wchar_t* kSononBufferTwin         = L"PC0005_00_Atk001";
 /// The BattleDamageSource rows: three slots searched by the same lookup as the Equipment rows. A hit gives its attacker
 /// ATB when the row's hit-bonus type is 4, by the row's amount (i32), scaled by the game (bars filled, Haste, Slow, the
 /// ATB materia, a guarded hit, the player's or the AI's coefficient); the hit keeps a pointer to the live row
